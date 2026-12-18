@@ -4,16 +4,17 @@ import { useAuth } from '../auth';
 import { useTheme, THEMES } from '../theme';
 import { ROLE_LABEL } from '../util';
 import type { Role } from '../api';
+import { Brand, Icon, type IconName } from './Icon';
 
-const NAV: { to: string; label: string; ico: string; roles?: Role[] }[] = [
-  { to: '/', label: 'Početna', ico: '🏠' },
-  { to: '/termini', label: 'Termini i rezervacije', ico: '📅' },
-  { to: '/lige', label: 'Lige i tablice', ico: '🏆' },
-  { to: '/ekipe', label: 'Ekipe', ico: '👥', roles: ['organizer'] },
-  { to: '/tereni', label: 'Tereni i QR kodovi', ico: '📍', roles: ['organizer'] },
-  { to: '/oprema', label: 'Oprema i oštećenja', ico: '🧰' },
-  { to: '/korisnici', label: 'Korisnici i uloge', ico: '🔑', roles: ['organizer'] },
-  { to: '/postavke', label: 'Postavke i izgled', ico: '🎨' },
+const NAV: { to: string; label: string; ico: IconName; roles?: Role[] }[] = [
+  { to: '/', label: 'Početna', ico: 'home' },
+  { to: '/termini', label: 'Termini i rezervacije', ico: 'calendar' },
+  { to: '/lige', label: 'Lige i tablice', ico: 'trophy' },
+  { to: '/ekipe', label: 'Ekipe', ico: 'users', roles: ['organizer'] },
+  { to: '/tereni', label: 'Tereni i QR kodovi', ico: 'pin', roles: ['organizer'] },
+  { to: '/oprema', label: 'Oprema i oštećenja', ico: 'toolbox' },
+  { to: '/korisnici', label: 'Korisnici i uloge', ico: 'key', roles: ['organizer'] },
+  { to: '/postavke', label: 'Postavke i izgled', ico: 'palette' },
 ];
 
 export default function Layout() {
@@ -39,7 +40,7 @@ export default function Layout() {
       <div className="topbar no-print">
         <button ref={btn} className="hamburger" aria-label={open ? 'Zatvori izbornik' : 'Otvori izbornik'}
           aria-expanded={open} aria-controls="drawer" onClick={() => setOpen((o) => !o)}><span /></button>
-        <div className="brand"><span className="logo">⚽</span><span>TerenLiga</span></div>
+        <Brand />
         <span className="muted grow hide-sm">{current?.label}</span>
         <span className="small muted hide-sm">{user?.name} · {user && ROLE_LABEL[user.role]}</span>
       </div>
@@ -48,12 +49,12 @@ export default function Layout() {
       <aside id="drawer" className={`drawer ${open ? 'open' : ''}`} aria-label="Glavni izbornik" aria-hidden={!open}>
         <header>
           <div><strong>{user?.name}</strong><div className="small muted">{user && ROLE_LABEL[user.role]}</div></div>
-          <button className="sm" onClick={() => setOpen(false)} aria-label="Zatvori">✕</button>
+          <button className="sm" onClick={() => setOpen(false)} aria-label="Zatvori"><Icon name="close" /></button>
         </header>
         <nav>
           {links.map((l) => (
             <NavLink key={l.to} to={l.to} end={l.to === '/'} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`} tabIndex={open ? 0 : -1}>
-              <span className="ico" aria-hidden>{l.ico}</span>{l.label}
+              <span className="ico"><Icon name={l.ico} size={20} /></span>{l.label}
             </NavLink>
           ))}
         </nav>
@@ -63,7 +64,7 @@ export default function Layout() {
               {THEMES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>
-          <button onClick={logout} tabIndex={open ? 0 : -1}>Odjava</button>
+          <button onClick={logout} tabIndex={open ? 0 : -1}><Icon name="logout" /> Odjava</button>
         </footer>
       </aside>
 

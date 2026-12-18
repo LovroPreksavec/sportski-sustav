@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { Icon } from './Icon';
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -9,7 +10,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="row between"><h2>{title}</h2><button className="sm" onClick={onClose} aria-label="Zatvori">✕</button></div>
+        <div className="row between"><h2>{title}</h2><button className="sm" onClick={onClose} aria-label="Zatvori"><Icon name="close" /></button></div>
         {children}
       </div>
     </div>

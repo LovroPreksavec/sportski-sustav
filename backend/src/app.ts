@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -13,7 +14,9 @@ import { pool } from './db.js';
 
 export function createApp() {
   const app = express();
-  app.use(helmet());
+  if (config.trustProxy) app.set('trust proxy', /^\d+$/.test(config.trustProxy) ? Number(config.trustProxy) : config.trustProxy);
+  // upgrade-insecure-requests isključen: inače web poslužen preko http://localhost:4100 ne bi učitao vlastite datoteke.
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '200kb' }));
 
@@ -36,6 +39,16 @@ export function createApp() {
   api.use('/equipment', equipment);
   api.use('/damage-reports', damage);
   app.use('/api', api);
+
+  if (config.webDist) {
+    const root = path.resolve(config.webDist);
+    app.use(express.static(root, { index: false, maxAge: '1h' }));
+    // SPA: svaka GET ruta izvan /api vraća index.html (React Router rješava ostalo).
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+      res.set('Cache-Control', 'no-cache').sendFile(path.join(root, 'index.html'));
+    });
+  }
 
   app.use((_req, res) => res.status(404).json({ error: 'Ruta ne postoji.' }));
   app.use(errorHandler);

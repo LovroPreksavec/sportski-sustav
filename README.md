@@ -40,6 +40,23 @@ npx expo start                # skeniraj QR u Expo Go (ili npm run android / ios
 Prvi registrirani korisnik postaje **organizator**; ostali su kapetani dok im organizator ne promijeni ulogu
 (web → Korisnici i uloge). Mobitel se prijavljuje istim računom.
 
+## Stalni rad na serveru (testno okruženje)
+Backend s `WEB_DIST=../web/dist` poslužuje i izgrađeni web na istom portu (4100), pa je dovoljan jedan proces.
+Na testnom serveru sve vrti `systemd --user` (s uključenim *linger*, pa radi i kad nitko nije prijavljen i nakon restarta):
+
+| Servis | Što radi |
+|---|---|
+| `terenliga-db` | privatni PostgreSQL klaster (`~/.local/share/terenliga`, samo unix socket, port 5433) |
+| `terenliga-api` | `node dist/index.js`, env u `~/.config/terenliga/api.env` |
+| `terenliga-tunnel` | Cloudflare quick tunnel → privremena `https://….trycloudflare.com` domena |
+
+```bash
+systemctl --user status terenliga-api                      # stanje
+journalctl --user -u terenliga-tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1   # trenutna domena
+# nova verzija: (cd web && npm run build) && (cd backend && npm run build) && systemctl --user restart terenliga-api
+```
+> Domena se mijenja svaki put kad se tunel ponovno pokrene (to je privremeno rješenje za testiranje).
+
 ## Uloge
 | | Organizator | Kapetan | Sudac |
 |---|---|---|---|

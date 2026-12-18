@@ -11,5 +11,9 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://postgres:postgres@localhost:5432/sportski_sustav',
   jwtSecret: process.env.JWT_SECRET ?? 'dev-only-secret-change-me',
   corsOrigins: (process.env.CORS_ORIGINS ?? 'http://localhost:5173').split(',').map((s) => s.trim()),
+  /** Izgrađeni web (web/dist): ako je postavljen, API ga poslužuje na istom portu. */
+  webDist: process.env.WEB_DIST || '',
+  /** Iza reverse proxyja/tunela (npr. "loopback" ili "1"), da rate-limit vidi pravu IP adresu. */
+  trustProxy: process.env.TRUST_PROXY || '',
   isProd,
 };

@@ -4,6 +4,7 @@ import { ApiError, del, get, post, put, type League, type Match, type Standing, 
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading, Modal, StatusBadge } from '../components/ui';
 import { fmtDateTime, fromLocalInput, toLocalInput, useLoad } from '../util';
+import { Icon } from '../components/Icon';
 
 type Tab = 'tablica' | 'utakmice' | 'ekipe' | 'raspored' | 'problemi';
 interface Issue { issue: 'unscheduled' | 'overdue' | 'venue_inactive'; match: Match }
@@ -147,8 +148,8 @@ function SlotModal({ match, onClose, onSaved }: { match: Match; onClose: () => v
             {referees.data?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
         </label>
-        {conflicts.map((c, i) => <div key={i} className="alert error">⚠ {c.message}</div>)}
-        {!conflicts.length && <div className="alert info">✓ Termin je slobodan.</div>}
+        {conflicts.map((c, i) => <div key={i} className="alert error"><Icon name="alert" /> {c.message}</div>)}
+        {!conflicts.length && <div className="alert info"><Icon name="checkCircle" /> Termin je slobodan.</div>}
         <ErrorBox msg={error} />
         <div className="row"><button className="primary" disabled={conflicts.length > 0}>Spremi termin</button><button type="button" onClick={onClose}>Odustani</button></div>
       </form>
@@ -246,7 +247,7 @@ function ScheduleTab({ league, onChange }: { league: League; onChange: () => voi
 function IssuesTab({ id }: { id: string }) {
   const q = useLoad(() => get<Issue[]>(`/leagues/${id}/issues`), [id], 15000);
   if (q.loading) return <Loading />;
-  if (!q.data?.length) return <div className="alert info">✓ Nema problema: sve su utakmice raspoređene i na ispravnim terenima.</div>;
+  if (!q.data?.length) return <div className="alert info"><Icon name="checkCircle" /> Nema problema: sve su utakmice raspoređene i na ispravnim terenima.</div>;
   const label = { unscheduled: ['Bez termina', 'warn'], overdue: ['Termin prošao, nema rezultata', 'danger'], venue_inactive: ['Teren je deaktiviran', 'danger'] } as const;
   return (
     <div className="card table-wrap"><table><tbody>

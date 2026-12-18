@@ -51,8 +51,16 @@ a { color: var(--accent); }
   padding: .6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .brand { font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: .5rem; }
-.brand .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-contrast);
-  display: grid; place-items: center; font-size: 1rem; }
+.brand .logo { flex: none; display: block; }
+.brand .brand-accent { color: var(--accent); }
+
+/* ===== SVG ikone ===== */
+.icon { display: inline-block; flex: none; vertical-align: -0.2em; }
+button .icon, a .icon { vertical-align: -0.22em; }
+button:has(> .icon:only-child) { display: inline-grid; place-items: center; }
+.alert:has(> .icon:first-child) { display: flex; align-items: flex-start; gap: .5rem; }
+.alert > .icon:first-child { margin-top: .1em; }
+.cal-ev .icon { color: var(--ok); }
 .hamburger {
   width: 42px; height: 42px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
   display: grid; place-items: center; cursor: pointer; color: var(--text);
@@ -83,7 +91,7 @@ a { color: var(--accent); }
 }
 .nav-link:hover { background: var(--surface-2); }
 .nav-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
-.nav-link .ico { width: 1.4rem; text-align: center; }
+.nav-link .ico { width: 1.4rem; display: grid; place-items: center; }
 .drawer footer { padding: 1rem; border-top: 1px solid var(--border); display: grid; gap: .75rem; }
 .page { max-width: 1100px; margin: 0 auto; padding: 1.25rem 1rem 4rem; }
 

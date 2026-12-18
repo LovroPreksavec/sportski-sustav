@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth';
 import { ErrorBox } from '../components/ui';
+import { Brand } from '../components/Icon';
 
 export default function Login() {
   const { login, register } = useAuth();
@@ -21,7 +22,7 @@ export default function Login() {
   return (
     <div className="auth">
       <form className="card" onSubmit={submit}>
-        <div className="brand"><span className="logo">⚽</span><span>TerenLiga</span></div>
+        <Brand />
         <div>
           <h1>{mode === 'login' ? 'Prijava' : 'Novi račun'}</h1>
           <p className="muted small">Rezervacije terena, lige, rezultati i oprema na jednom mjestu.</p>

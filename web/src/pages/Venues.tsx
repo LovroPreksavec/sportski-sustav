@@ -3,6 +3,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { del, get, patch, post, type Venue } from '../api';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { useLoad } from '../util';
+import { Icon } from '../components/Icon';
 
 export default function Venues() {
   const venues = useLoad(() => get<Venue[]>('/venues'), []);
@@ -21,7 +22,7 @@ export default function Venues() {
   }
   return (
     <div className="stack">
-      <div className="row between no-print"><h1>Tereni i QR kodovi</h1><button onClick={() => window.print()}>🖨 Ispiši QR kodove</button></div>
+      <div className="row between no-print"><h1>Tereni i QR kodovi</h1><button onClick={() => window.print()}><Icon name="printer" /> Ispiši QR kodove</button></div>
       <form className="card no-print" onSubmit={add}>
         <div className="form-grid">
           <label>Naziv<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required minLength={2} /></label>

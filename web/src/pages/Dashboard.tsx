@@ -3,6 +3,7 @@ import { get, type Booking, type DamageReport, type Match } from '../api';
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading, StatusBadge } from '../components/ui';
 import { fmtDateTime, SEVERITY, useLoad } from '../util';
+import { Icon } from '../components/Icon';
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -17,13 +18,13 @@ export default function Dashboard() {
 
   return (
     <div className="stack">
-      <div><h1>Bok, {user?.name.split(' ')[0]} 👋</h1><p className="muted">Pregled onoga što dolazi.</p></div>
+      <div><h1>Bok, {user?.name.split(' ')[0]}</h1><p className="muted">Pregled onoga što dolazi.</p></div>
       <ErrorBox msg={bookings.error || matches.error} />
 
       <div className="grid">
-        <div className="card"><div className="muted small">Rezervacije (7 dana)</div><div className="stat">{bookings.data?.length ?? '–'}</div><Link to="/termini">Otvori termine →</Link></div>
-        <div className="card"><div className="muted small">Utakmice uživo</div><div className="stat">{live.length}</div><Link to="/lige">Lige i tablice →</Link></div>
-        <div className="card"><div className="muted small">Otvorene prijave oštećenja</div><div className="stat">{open.length}</div><Link to="/oprema">Oprema →</Link></div>
+        <div className="card"><div className="muted small">Rezervacije (7 dana)</div><div className="stat">{bookings.data?.length ?? '–'}</div><Link to="/termini">Otvori termine <Icon name="arrowRight" size={16} /></Link></div>
+        <div className="card"><div className="muted small">Utakmice uživo</div><div className="stat">{live.length}</div><Link to="/lige">Lige i tablice <Icon name="arrowRight" size={16} /></Link></div>
+        <div className="card"><div className="muted small">Otvorene prijave oštećenja</div><div className="stat">{open.length}</div><Link to="/oprema">Oprema <Icon name="arrowRight" size={16} /></Link></div>
       </div>
 
       <div className="card">
