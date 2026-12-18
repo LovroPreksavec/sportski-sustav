@@ -1,0 +1,212 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { migrate } from '../src/migrate.js';
+import { pool } from '../src/db.js';
+
+const app = createApp();
+const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?: string) => {
+  const r = request(app)[m](`/api${url}`);
+  return token ? r.set('Authorization', `Bearer ${token}`) : r;
+};
+
+let org = '', cap1 = '', cap2 = '', ref = '', refId = '';
+let venueId = '', qr = '';
+const future = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+async function register(email: string, name: string) {
+  const r = await api('post', '/auth/register').send({ email, name, password: 'lozinka123' });
+  expect(r.status).toBe(201);
+  return r.body as { token: string; user: { id: string; role: string } };
+}
+
+beforeAll(async () => {
+  await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await migrate();
+  const o = await register('org@test.hr', 'Organizator');
+  expect(o.user.role).toBe('organizer'); // prvi korisnik
+  org = o.token;
+  cap1 = (await register('k1@test.hr', 'Kapetan Jedan')).token;
+  cap2 = (await register('k2@test.hr', 'Kapetan Dva')).token;
+  const r = await register('sudac@test.hr', 'Sudac Marko');
+  ref = r.token; refId = r.user.id;
+  expect((await api('patch', `/users/${refId}/role`, org).send({ role: 'referee' })).status).toBe(200);
+  ref = (await api('post', '/auth/login').send({ email: 'sudac@test.hr', password: 'lozinka123' })).body.token;
+  const v = await api('post', '/venues', org).send({ name: 'Dvorana A', kind: 'dvorana' });
+  venueId = v.body.id; qr = v.body.qr_token;
+});
+afterAll(() => pool.end());
+
+describe('role-based pristup', () => {
+  it('bez tokena je 401', async () => { expect((await api('get', '/venues')).status).toBe(401); });
+  it('kapetan ne može kreirati teren ni ligu', async () => {
+    expect((await api('post', '/venues', cap1).send({ name: 'X Teren' })).status).toBe(403);
+    expect((await api('post', '/leagues', cap1).send({ name: 'Liga' })).status).toBe(403);
+  });
+  it('kapetan ne vidi QR tokene terena', async () => {
+    const r = await api('get', '/venues', cap1);
+    expect(r.body[0].qr_token).toBeUndefined();
+  });
+  it('sudac ne može rezervirati teren', async () => {
+    const r = await api('post', '/bookings', ref).send({ venueId, startsAt: future(48), endsAt: future(49) });
+    expect(r.status).toBe(403);
+  });
+});
+
+describe('rezervacije – zaštita od duplog bookinga', () => {
+  it('preklapajući termin vraća 409', async () => {
+    const a = await api('post', '/bookings', cap1).send({ venueId, startsAt: future(10), endsAt: future(12) });
+    expect(a.status).toBe(201);
+    const b = await api('post', '/bookings', cap2).send({ venueId, startsAt: future(11), endsAt: future(13) });
+    expect(b.status).toBe(409);
+    // susjedni termini (kraj = početak) nisu konflikt
+    const c = await api('post', '/bookings', cap2).send({ venueId, startsAt: future(12), endsAt: future(13) });
+    expect(c.status).toBe(201);
+  });
+
+  it('20 istovremenih zahtjeva za isti termin -> točno jedan uspije', async () => {
+    const start = future(100), end = future(101);
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) =>
+      api('post', '/bookings', i % 2 ? cap1 : cap2).send({ venueId, startsAt: start, endsAt: end })));
+    const codes = results.map((r) => r.status);
+    expect(codes.filter((c) => c === 201)).toHaveLength(1);
+    expect(codes.filter((c) => c === 409)).toHaveLength(19);
+    const n = await pool.query(`SELECT count(*)::int AS n FROM bookings WHERE venue_id=$1 AND lower(during)=$2 AND status='confirmed'`, [venueId, start]);
+    expect(n.rows[0].n).toBe(1);
+  });
+
+  it('otkazani termin se može ponovno rezervirati; tuđu rezervaciju kapetan ne može otkazati', async () => {
+    const a = await api('post', '/bookings', cap1).send({ venueId, startsAt: future(200), endsAt: future(201) });
+    expect((await api('delete', `/bookings/${a.body.id}`, cap2)).status).toBe(403);
+    expect((await api('delete', `/bookings/${a.body.id}`, cap1)).status).toBe(204);
+    expect((await api('post', '/bookings', cap2).send({ venueId, startsAt: future(200), endsAt: future(201) })).status).toBe(201);
+  });
+
+  it('termin u prošlosti i predugi termin se odbijaju', async () => {
+    expect((await api('post', '/bookings', cap1).send({ venueId, startsAt: future(-5), endsAt: future(-4) })).status).toBe(400);
+    expect((await api('post', '/bookings', cap1).send({ venueId, startsAt: future(300), endsAt: future(320) })).status).toBe(400);
+  });
+
+  it('obavijest o oslobođenom terminu briše praćenje samo kad je termin stvarno slobodan', async () => {
+    const a = await api('post', '/bookings', cap1).send({ venueId, startsAt: future(400), endsAt: future(401) });
+    const w = await api('post', '/watches', cap2).send({ venueId, startsAt: future(400), endsAt: future(401) });
+    expect(w.status).toBe(201);
+    await api('delete', `/bookings/${a.body.id}`, cap1);
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await api('get', '/watches', cap2)).body).toHaveLength(0); // obavijest "poslana", praćenje završeno
+  });
+});
+
+describe('QR check-in', () => {
+  it('prijava uspije samo uz vlastitu aktivnu rezervaciju', async () => {
+    const soon = await pool.query(
+      `INSERT INTO bookings(venue_id, user_id, title, during)
+       SELECT $1, id, 'Trening', tstzrange(now() - interval '10 minutes', now() + interval '50 minutes') FROM users WHERE email='k1@test.hr' RETURNING id`, [venueId]);
+    const ok = await api('post', '/checkin', cap1).send({ qrToken: qr });
+    expect(ok.status).toBe(200);
+    expect(ok.body.bookingId).toBe(soon.rows[0].id);
+    expect((await api('post', '/checkin', cap1).send({ qrToken: qr })).body.alreadyCheckedIn).toBe(true);
+    expect((await api('post', '/checkin', cap2).send({ qrToken: qr })).status).toBe(404);
+    expect((await api('post', '/checkin', cap1).send({ qrToken: 'nepostojeci-token-123' })).status).toBe(404);
+    await pool.query('DELETE FROM bookings WHERE id=$1', [soon.rows[0].id]);
+  });
+});
+
+describe('liga: parovi, raspored, konflikti, rezultati, tablica', () => {
+  let leagueId = '', matches: any[] = [];
+  const teamIds: string[] = [];
+
+  it('kreira ekipe i ligu te generira parove', async () => {
+    for (const n of ['Lavovi', 'Orlovi', 'Vukovi', 'Medvjedi']) {
+      teamIds.push((await api('post', '/teams', org).send({ name: n })).body.id);
+    }
+    const l = await api('post', '/leagues', org).send({ name: 'Školska liga', pointsWin: 3, pointsDraw: 1, pointsLoss: 0 });
+    expect(l.status).toBe(201); leagueId = l.body.id;
+    expect((await api('put', `/leagues/${leagueId}/teams`, org).send({ teamIds })).status).toBe(204);
+    const g = await api('post', `/leagues/${leagueId}/generate`, org);
+    expect(g.body.matches).toBe(6);
+    expect((await api('post', `/leagues/${leagueId}/generate`, org)).status).toBe(409);
+    matches = (await api('get', `/leagues/${leagueId}/matches`, org)).body;
+    expect(matches).toHaveLength(6);
+  });
+
+  it('automatski raspored popuni sve utakmice bez konflikata', async () => {
+    const r = await api('post', `/leagues/${leagueId}/autoschedule`, org).send({
+      venueIds: [venueId], startDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+      weekdays: [0, 1, 2, 3, 4, 5, 6], dailyStart: '10:00', dailyEnd: '14:00', slotMinutes: 60, gapMinutes: 0,
+    });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ scheduled: 6, unscheduled: 0 });
+    matches = (await api('get', `/leagues/${leagueId}/matches`, org)).body;
+    const slots = matches.map((m) => m.starts_at);
+    expect(new Set(slots).size).toBe(6); // jedan teren -> svi termini različiti
+  });
+
+  it('ručno premještanje na zauzet teren/ekipu vraća 409, a check-slot objašnjava zašto', async () => {
+    const [m1, m2] = matches;
+    const body = { venueId, startsAt: m1.starts_at, endsAt: m1.ends_at };
+    const check = await api('post', `/matches/${m2.id}/check-slot`, org).send(body);
+    expect(check.body.some((c: any) => c.kind === 'venue')).toBe(true);
+    expect((await api('put', `/matches/${m2.id}/schedule`, org).send(body)).status).toBe(409);
+    // neuspjeli pokušaj ne smije izgubiti stari termin utakmice (transakcija je vraćena)
+    const after = (await api('get', `/leagues/${leagueId}/matches`, org)).body.find((m: any) => m.id === m2.id);
+    expect(after.starts_at).toBe(m2.starts_at);
+  });
+
+  it('sudac ne može suditi dvije utakmice istovremeno', async () => {
+    const [m0, m1] = matches; // 1. kolo: dvije utakmice s različitim ekipama
+    const v2 = await api('post', '/venues', org).send({ name: 'Teren B' });
+    // Dodijeli suca prvoj utakmici (isti termin i teren).
+    const first = await api('put', `/matches/${m0.id}/schedule`, org).send({
+      venueId, startsAt: m0.starts_at, endsAt: m0.ends_at, refereeId: refId });
+    expect(first.status).toBe(200);
+    // Druga utakmica u isto vrijeme na drugom terenu s istim sucem -> konflikt suca.
+    const body = { venueId: v2.body.id, startsAt: m0.starts_at, endsAt: m0.ends_at, refereeId: refId };
+    const check = await api('post', `/matches/${m1.id}/check-slot`, org).send(body);
+    expect(check.body.map((c: any) => c.kind)).toEqual(['referee']);
+    const clash = await api('put', `/matches/${m1.id}/schedule`, org).send(body);
+    expect(clash.status).toBe(409);
+    expect(clash.body.error).toMatch(/Sudac/);
+    // Bez suca isti termin na drugom terenu je u redu (druge ekipe, drugi teren).
+    expect((await api('put', `/matches/${m1.id}/schedule`, org).send({ ...body, refereeId: null })).status).toBe(200);
+  });
+
+  it('rezultat: samo dodijeljeni sudac; offline sinkronizacija je idempotentna i LWW', async () => {
+    const m = (await api('get', `/leagues/${leagueId}/matches`, org)).body.find((x: any) => x.referee_id === refId);
+    expect(m).toBeTruthy();
+    const t0 = new Date(Date.now() - 60_000).toISOString();
+    const t1 = new Date().toISOString();
+    const op = (id: string, h: number, a: number, at: string, status = 'finished') =>
+      ({ opId: id, matchId: m.id, homeScore: h, awayScore: a, status, recordedAt: at });
+
+    expect((await api('post', `/matches/${m.id}/result`, cap1).send(op('op-cap-0001', 1, 0, t1))).status).toBe(403);
+
+    const live = await api('post', `/matches/${m.id}/result`, ref).send(op('op-live-0001', 1, 0, t0, 'live'));
+    expect(live.body.outcome).toBe('applied');
+
+    const sync = await api('post', '/sync/results', ref).send({ ops: [
+      op('op-live-0001', 1, 0, t0, 'live'),      // duplikat -> ignoriran
+      op('op-old-00001', 9, 9, new Date(Date.now() - 3600_000).toISOString(), 'live'), // stariji od zapisanog -> stale
+      op('op-fin-00001', 3, 2, t1),
+    ] });
+    expect(sync.body.results.map((r: any) => r.outcome)).toEqual(['duplicate', 'stale', 'applied']);
+
+    const st = (await api('get', `/leagues/${leagueId}/standings`, org)).body;
+    const winner = st.find((s: any) => s.points === 3);
+    expect(winner).toBeTruthy();
+    expect(st.reduce((n: number, s: any) => n + s.played, 0)).toBe(2);
+  });
+});
+
+describe('oprema i oštećenja', () => {
+  it('svaka uloga prijavljuje, samo organizator zatvara', async () => {
+    const e = await api('post', '/equipment', org).send({ name: 'Lopte (set)', category: 'lopte', quantity: 10 });
+    expect(e.status).toBe(201);
+    const rep = await api('post', `/equipment/${e.body.id}/damage`, ref).send({ description: 'Puknuo šav na dvije lopte', severity: 'major' });
+    expect(rep.status).toBe(201);
+    expect((await api('get', '/equipment', cap1)).body[0].status).toBe('damaged');
+    expect((await api('patch', `/damage-reports/${rep.body.id}/resolve`, ref).send({})).status).toBe(403);
+    expect((await api('patch', `/damage-reports/${rep.body.id}/resolve`, org).send({})).status).toBe(200);
+    expect((await api('get', '/equipment', cap1)).body[0].status).toBe('ok');
+  });
+});

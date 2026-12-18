@@ -1,0 +1,63 @@
+# TerenLiga – pametni sustav za školske/lokalne lige, terene i opremu
+
+Monorepo s tri dijela:
+
+| Mapa | Što je | Tehnologija |
+|---|---|---|
+| `backend/` | REST API | Node.js 22, Express 5, TypeScript, **PostgreSQL**, zod, JWT |
+| `web/` | Administracija (hamburger izbornik, 5 tema) | React 19 + TypeScript + Vite |
+| `mobile/` | Check-in QR, rezultati uživo/offline, prijava štete, push | React Native (Expo SDK 58) + TypeScript |
+
+## Zašto PostgreSQL
+Sustav stoji i pada na tome da se termin ne smije rezervirati dvaput. Postgres to rješava **u samoj bazi**:
+`EXCLUDE USING gist (venue_id WITH =, during WITH &&)` na tablici `bookings` odbija svaki preklapajući termin
+čak i kad dva zahtjeva stignu istodobno (testirano: 20 paralelnih zahtjeva → točno 1 uspije, 19 dobije HTTP 409).
+Isti mehanizam štiti ekipe (`team_slots`) i suce (`matches_referee_no_overlap`) od dvostruke utakmice.
+
+## Pokretanje
+Potrebno: Node 22+, PostgreSQL 14+ (ili `docker compose up -d`).
+
+```bash
+# 1) Backend
+cd backend
+cp .env.example .env          # postavi DATABASE_URL i JWT_SECRET
+npm install
+npm run migrate               # kreira tablice (pokreće se i automatski pri startu)
+npm run seed                  # (neobavezno) demo podaci, lozinka demo12345
+npm run dev                   # http://localhost:4100
+npm test                      # integracijski testovi (trebaju praznu testnu bazu u DATABASE_URL!)
+
+# 2) Web
+cd web && npm install && npm run dev      # http://localhost:5173 (proxy /api -> :4100)
+
+# 3) Mobitel
+cd mobile && npm install
+cp .env.example .env          # EXPO_PUBLIC_API_URL = http://<IP-računala>:4100
+npx expo start                # skeniraj QR u Expo Go (ili npm run android / ios)
+```
+> ⚠ `npm test` **briše sve** u shemi `public` baze iz `DATABASE_URL` – koristi zasebnu testnu bazu.
+
+Prvi registrirani korisnik postaje **organizator**; ostali su kapetani dok im organizator ne promijeni ulogu
+(web → Korisnici i uloge). Mobitel se prijavljuje istim računom.
+
+## Uloge
+| | Organizator | Kapetan | Sudac |
+|---|---|---|---|
+| Lige, ekipe, tereni, raspored, korisnici | ✅ | – | – |
+| Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – |
+| Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) |
+| Check-in, prijava štete, praćenje termina | ✅ | ✅ | ✅ |
+
+## Kako rade „mišići"
+- **Dupli booking:** EXCLUDE constraint + transakcije (`backend/src/lib/scheduling.ts`, `routes/bookings.ts`); greška baze `23P01` → HTTP 409 s razumljivom porukom.
+- **Parovi:** round-robin (`lib/fixtures.ts`), jedno/dvokružno, neparan broj ekipa → slobodno kolo.
+- **Automatski raspored:** traži slobodne termine kroz više terena/dana, svaki pokušaj u SAVEPOINT-u.
+- **Tablica:** računa se uvijek iz odigranih utakmica po pravilima lige (bodovi za W/D/L), pa promjena pravila vrijedi odmah.
+- **Offline rezultati:** mobitel sprema unose u trajni red (`mobile/src/offline.ts`) i šalje ih kad se vrati mreža.
+  Poslužitelj je idempotentan (`opId`) i primjenjuje *last-write-wins* po vremenu unosa na uređaju.
+- **Push „termin je slobodan":** kad se rezervacija otkaže, svi koji prate preklapajući termin dobiju obavijest.
+  ⚠ Od Expo SDK 53 push **ne radi u Expo Go na Androidu** – treba development build (`eas build --profile development`) i `eas init` (upiši `projectId` u `mobile/app.json`).
+
+## Git tijek rada
+`main` = stabilno (zaštićena grana, merge samo kroz Pull Request) · `develop` = integracija ·
+`feature/<naziv>`, `fix/<naziv>` = rad. CI (`.github/workflows/ci.yml`) vrti tipove i testove na svakom PR-u.

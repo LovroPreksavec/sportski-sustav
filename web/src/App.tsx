@@ -1,0 +1,37 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './auth';
+import Layout from './components/Layout';
+import { Loading } from './components/ui';
+import Login from './pages/Login';
+import Dashboard from './pages/Dashboard';
+import Bookings from './pages/Bookings';
+import Leagues from './pages/Leagues';
+import LeagueDetail from './pages/LeagueDetail';
+import Teams from './pages/Teams';
+import Venues from './pages/Venues';
+import Equipment from './pages/Equipment';
+import Users from './pages/Users';
+import Settings from './pages/Settings';
+
+export default function App() {
+  const { user, loading } = useAuth();
+  if (loading) return <Loading />;
+  if (!user) return <Login />;
+  const org = user.role === 'organizer';
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Dashboard />} />
+        <Route path="termini" element={<Bookings />} />
+        <Route path="lige" element={<Leagues />} />
+        <Route path="lige/:id" element={<LeagueDetail />} />
+        <Route path="oprema" element={<Equipment />} />
+        <Route path="postavke" element={<Settings />} />
+        {org && <Route path="ekipe" element={<Teams />} />}
+        {org && <Route path="tereni" element={<Venues />} />}
+        {org && <Route path="korisnici" element={<Users />} />}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

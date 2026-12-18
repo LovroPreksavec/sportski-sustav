@@ -1,0 +1,80 @@
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { ReactNode } from 'react';
+import { useTheme } from './theme';
+
+export function Screen({ children, scroll = true, pad = true }: { children: ReactNode; scroll?: boolean; pad?: boolean }) {
+  const { p } = useTheme();
+  const insets = useSafeAreaInsets();
+  const style = { flex: 1, backgroundColor: p.bg } as const;
+  const inner = { padding: pad ? 16 : 0, paddingBottom: 32, gap: 12 } as const;
+  return scroll
+    ? <ScrollView style={style} contentContainerStyle={inner} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+    : <View style={[style, inner, { paddingTop: insets.top * 0 }]}>{children}</View>;
+}
+
+export const H1 = ({ children }: { children: ReactNode }) => {
+  const { p } = useTheme();
+  return <Text style={{ color: p.text, fontSize: 24, fontWeight: '800' }}>{children}</Text>;
+};
+export const Muted = ({ children, style }: { children: ReactNode; style?: object }) => {
+  const { p } = useTheme();
+  return <Text style={[{ color: p.muted, fontSize: 13 }, style]}>{children}</Text>;
+};
+export const T = ({ children, bold, style }: { children: ReactNode; bold?: boolean; style?: object }) => {
+  const { p } = useTheme();
+  return <Text style={[{ color: p.text, fontSize: 15 }, bold && { fontWeight: '700' }, style]}>{children}</Text>;
+};
+
+export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+  const { p } = useTheme();
+  return <View style={[{ backgroundColor: p.surface, borderColor: p.border, borderWidth: 1, borderRadius: 14, padding: 14, gap: 6 }, style]}>{children}</View>;
+}
+
+export function Btn({ title, onPress, kind = 'primary', disabled, busy, style }: {
+  title: string; onPress: () => void; kind?: 'primary' | 'ghost' | 'danger'; disabled?: boolean; busy?: boolean; style?: ViewStyle;
+}) {
+  const { p } = useTheme();
+  const bg = kind === 'primary' ? p.accent : p.surface2;
+  const color = kind === 'primary' ? p.accentText : kind === 'danger' ? p.danger : p.text;
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled || busy}
+      style={({ pressed }) => [{ backgroundColor: bg, borderRadius: 12, paddingVertical: 13, paddingHorizontal: 16, alignItems: 'center', opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }, style]}>
+      {busy ? <ActivityIndicator color={color} /> : <Text style={{ color, fontWeight: '700', fontSize: 16 }}>{title}</Text>}
+    </Pressable>
+  );
+}
+
+export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  const { p } = useTheme();
+  return (
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: p.muted, fontWeight: '600', fontSize: 13 }}>{label}</Text>
+      <TextInput placeholderTextColor={p.muted} {...props}
+        style={{ backgroundColor: p.surface, color: p.text, borderColor: p.border, borderWidth: 1, borderRadius: 12, padding: 12, fontSize: 16 }} />
+    </View>
+  );
+}
+
+export function Chip({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
+  const { p } = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityState={{ selected: !!active }}
+      style={{ paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1,
+        borderColor: active ? p.accent : p.border, backgroundColor: active ? p.accentSoft : p.surface }}>
+      <Text style={{ color: active ? p.accent : p.text, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function Banner({ kind, children }: { kind: 'error' | 'info' | 'warn' | 'ok'; children: ReactNode }) {
+  const { p } = useTheme();
+  const c = kind === 'error' ? p.danger : kind === 'warn' ? p.warn : kind === 'ok' ? p.ok : p.accent;
+  return <View style={{ borderColor: c, borderWidth: 1, borderRadius: 12, padding: 12, backgroundColor: p.surface }}><Text style={{ color: c, fontWeight: '600' }}>{children}</Text></View>;
+}
+
+export const Empty = ({ children }: { children: ReactNode }) => <Muted style={{ textAlign: 'center', padding: 24 }}>{children}</Muted>;
+export const s = StyleSheet.create({ row: { flexDirection: 'row', alignItems: 'center', gap: 8 }, wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } });
+
+export const fmt = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('hr-HR', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';

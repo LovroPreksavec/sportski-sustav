@@ -1,0 +1,74 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { get, type Match } from '../api';
+import { useAuth } from '../auth';
+import { subscribePending, type ResultOp } from '../offline';
+import { useTheme } from '../theme';
+import { Banner, Card, Empty, fmt, Muted, T } from '../ui';
+
+const CACHE = 'matches_cache_v1';
+
+export function applyPending(matches: Match[], pending: ResultOp[]): Match[] {
+  return matches.map((m) => {
+    const op = [...pending].reverse().find((o) => o.matchId === m.id);
+    return op ? { ...m, home_score: op.homeScore, away_score: op.awayScore, status: op.status } : m;
+  });
+}
+
+export default function MatchesScreen() {
+  const { user } = useAuth();
+  const { p } = useTheme();
+  const nav = useNavigation<any>();
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [pending, setPending] = useState<ResultOp[]>([]);
+  const [offline, setOffline] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const canScore = user?.role === 'referee' || user?.role === 'organizer';
+
+  useEffect(() => subscribePending(setPending), []);
+
+  const load = useCallback(async () => {
+    try {
+      const m = await get<Match[]>(`/matches?mine=${user?.role !== 'organizer'}`);
+      setMatches(m); setOffline(false);
+      await AsyncStorage.setItem(CACHE, JSON.stringify(m));
+    } catch { // bez mreže: prikaži zadnje poznate utakmice da se rezultat može unositi i offline
+      setOffline(true);
+      const c = await AsyncStorage.getItem(CACHE);
+      if (c) setMatches(JSON.parse(c));
+    }
+  }, [user?.role]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  const shown = applyPending(matches, pending)
+    .sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished'));
+
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 16, gap: 12 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+      {offline && <Banner kind="warn">Offline – prikazani su zadnji učitani podaci. Rezultate i dalje možeš unositi.</Banner>}
+      {pending.length > 0 && <Banner kind="info">⏳ {pending.length} unos(a) čeka sinkronizaciju</Banner>}
+      {shown.length === 0 && <Empty>Nema utakmica.</Empty>}
+      {shown.map((m) => (
+        <Pressable key={m.id} disabled={!canScore || m.status === 'finished'} onPress={() => nav.navigate('Result', { match: m })}>
+          <Card>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <Muted>{m.league_name} · {m.round}. kolo</Muted>
+              {m.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
+              {m.status === 'finished' && <T bold style={{ color: p.ok }}>Završeno</T>}
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <T bold style={{ flex: 1 }}>{m.home_name}</T>
+              <T bold style={{ fontSize: 20 }}>{m.status === 'scheduled' ? 'vs' : `${m.home_score} : ${m.away_score}`}</T>
+              <T bold style={{ flex: 1, textAlign: 'right' }}>{m.away_name}</T>
+            </View>
+            <Muted>{fmt(m.starts_at)} · {m.venue_name ?? 'teren nije određen'}</Muted>
+            {canScore && m.status !== 'finished' && <T style={{ color: p.accent }}>Dodirni za unos rezultata →</T>}
+          </Card>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
