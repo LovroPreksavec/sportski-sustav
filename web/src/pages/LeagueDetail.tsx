@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ApiError, del, get, post, put, type League, type Match, type Standing, type Team, type Venue } from '../api';
+import { ApiError, del, get, post, put, type League, type LeagueFees, type Match, type Standing, type Team, type Venue } from '../api';
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading, Modal, StatusBadge } from '../components/ui';
-import { fmtDateTime, fromLocalInput, toLocalInput, useLoad } from '../util';
+import { fmtDateTime, fmtMoney, fromLocalInput, toLocalInput, useLoad } from '../util';
 import { Icon } from '../components/Icon';
 
-type Tab = 'tablica' | 'utakmice' | 'ekipe' | 'raspored' | 'problemi';
+type Tab = 'tablica' | 'utakmice' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
 interface Issue { issue: 'unscheduled' | 'overdue' | 'venue_inactive'; match: Match }
 interface Conflict { kind: string; message: string }
 interface Ref { id: string; name: string }
@@ -23,7 +23,7 @@ export default function LeagueDetail() {
   const l = league.data;
 
   const tabs: [Tab, string][] = [['tablica', 'Tablica'], ['utakmice', 'Utakmice'],
-    ...(org ? [['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['problemi', 'Konflikti']] as [Tab, string][] : [])];
+    ...(org ? [['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : [])];
 
   async function remove() {
     if (!confirm(`Obrisati ligu "${l.name}" i sve njezine utakmice?`)) return;
@@ -33,7 +33,8 @@ export default function LeagueDetail() {
   return (
     <div className="stack">
       <div className="row between">
-        <div><h1>{l.name}</h1><div className="muted">{l.sport} · bodovanje {l.points_win}-{l.points_draw}-{l.points_loss} · {l.rounds === 2 ? 'dvokružni' : 'jednokružni'} sustav</div></div>
+        <div><h1>{l.name}</h1><div className="muted">{l.sport} · bodovanje {l.points_win}-{l.points_draw}-{l.points_loss} · {l.rounds === 2 ? 'dvokružni' : 'jednokružni'} sustav</div>
+          {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi{l.fee_note ? ` · ${l.fee_note}` : ''}</div>}</div>
         {org && <button className="danger" onClick={remove}>Obriši ligu</button>}
       </div>
       <div className="tabs" role="tablist">
@@ -43,6 +44,7 @@ export default function LeagueDetail() {
       {tab === 'utakmice' && <MatchesTab league={l} org={org} />}
       {tab === 'ekipe' && <TeamsTab league={l} onChange={league.reload} />}
       {tab === 'raspored' && <ScheduleTab league={l} onChange={league.reload} />}
+      {tab === 'kotizacija' && <FeesTab league={l} onChange={league.reload} />}
       {tab === 'problemi' && <IssuesTab id={l.id} />}
     </div>
   );
@@ -259,5 +261,127 @@ function IssuesTab({ id }: { id: string }) {
         </tr>
       ))}
     </tbody></table></div>
+  );
+}
+
+const FEE_BADGE: Record<string, [string, string]> = {
+  paid: ['ok', 'Plaćeno'], partial: ['warn', 'Djelomično'], unpaid: ['danger', 'Nije plaćeno'], 'n/a': ['', '—'],
+};
+
+/** Kotizacija: postavke + evidencija uplata po ekipi. Opcionalno – isključeno se nigdje ne nameće. */
+function FeesTab({ league, onChange }: { league: League; onChange: () => void }) {
+  const fees = useLoad(() => get<LeagueFees>(`/leagues/${league.id}/fees`), [league.id]);
+  const [edit, setEdit] = useState(false);
+  const [f, setF] = useState({
+    feeEnabled: !!league.fee_enabled, feeAmount: Number(league.fee_amount ?? 0),
+    feeCurrency: league.fee_currency ?? 'EUR', feeNote: league.fee_note ?? '',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function saveSettings(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError('');
+    try { await put(`/leagues/${league.id}/fee`, f); setEdit(false); onChange(); fees.reload(); }
+    catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  if (fees.loading) return <Loading />;
+  const d = fees.data;
+  if (!d) return <ErrorBox msg={fees.error} />;
+  const cur = d.feeCurrency;
+
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="row between">
+          <h2><Icon name="coins" /> Kotizacija</h2>
+          {!edit && <button className="sm" onClick={() => setEdit(true)}>Promijeni</button>}
+        </div>
+        {!edit ? (
+          d.feeEnabled ? (
+            <p>Naplaćuje se <strong>{fmtMoney(d.feeAmount, cur)}</strong> po ekipi.{d.feeNote ? <> Namjena: {d.feeNote}.</> : null}</p>
+          ) : (
+            <p className="muted">Kotizacija se ne naplaćuje. Školska i besplatna natjecanja je ne trebaju; uključi je za klupske i ulične turnire (nagrade, suci, proslava).</p>
+          )
+        ) : (
+          <form className="stack" onSubmit={saveSettings}>
+            <label className="check">
+              <input type="checkbox" checked={f.feeEnabled} onChange={(e) => setF({ ...f, feeEnabled: e.target.checked })} />
+              <span>Naplaćuje se kotizacija</span>
+            </label>
+            {f.feeEnabled && (
+              <div className="form-grid">
+                <label>Iznos po ekipi<input type="number" min={0} step="0.01" value={f.feeAmount} onChange={(e) => setF({ ...f, feeAmount: +e.target.value })} /></label>
+                <label>Valuta<input value={f.feeCurrency} maxLength={8} onChange={(e) => setF({ ...f, feeCurrency: e.target.value.toUpperCase() })} /></label>
+                <label>Čemu služi<input value={f.feeNote} maxLength={300} placeholder="nagrade, suci, proslava…" onChange={(e) => setF({ ...f, feeNote: e.target.value })} /></label>
+              </div>
+            )}
+            <ErrorBox msg={error} />
+            <div className="row">
+              <button className="primary" disabled={busy}>Spremi</button>
+              <button type="button" onClick={() => { setEdit(false); setError(''); }}>Odustani</button>
+            </div>
+            <p className="small muted">Isključivanje ne briše već evidentirane uplate.</p>
+          </form>
+        )}
+      </div>
+
+      {d.feeEnabled && (
+        <>
+          <div className="card">
+            <div className="fee-sum">
+              <div><div className="small muted">Očekivano</div><div className="v">{fmtMoney(d.summary.expected, cur)}</div></div>
+              <div><div className="small muted">Prikupljeno</div><div className="v" style={{ color: 'var(--ok)' }}>{fmtMoney(d.summary.collected, cur)}</div></div>
+              <div><div className="small muted">Preostaje</div><div className="v" style={{ color: d.summary.outstanding ? 'var(--danger)' : 'var(--ok)' }}>{fmtMoney(d.summary.outstanding, cur)}</div></div>
+              <div><div className="small muted">Ekipa</div><div className="v">{d.summary.teamCount}</div></div>
+            </div>
+          </div>
+          <div className="card">
+            <h3>Uplate po ekipama</h3>
+            {!d.teams.length ? <Empty>Dodajte ekipe u ligu.</Empty> : (
+              <div className="table-wrap"><table>
+                <thead><tr><th>Ekipa</th><th className="num">Uplaćeno</th><th>Status</th><th className="hide-sm">Bilješka</th><th></th></tr></thead>
+                <tbody>
+                  {d.teams.map((t) => <FeeRow key={t.teamId} leagueId={league.id} team={t} amount={d.feeAmount} currency={cur} onSaved={fees.reload} />)}
+                </tbody>
+              </table></div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function FeeRow({ leagueId, team, amount, currency, onSaved }: {
+  leagueId: string; team: LeagueFees['teams'][number]; amount: number; currency: string; onSaved: () => void;
+}) {
+  const [paid, setPaid] = useState(team.paid);
+  const [note, setNote] = useState(team.note ?? '');
+  const [busy, setBusy] = useState(false);
+  const dirty = paid !== team.paid || note !== (team.note ?? '');
+  const [badge, label] = FEE_BADGE[team.status] ?? ['', team.status];
+
+  async function save(value = paid) {
+    setBusy(true);
+    try { await put(`/leagues/${leagueId}/fees/${team.teamId}`, { paid: value, note: note || null }); onSaved(); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <tr>
+      <td><strong>{team.name}</strong>{team.paidAt && <div className="small muted">{fmtDateTime(team.paidAt)}</div>}</td>
+      <td className="num"><input type="number" min={0} step="0.01" value={paid} style={{ width: 100 }}
+        onChange={(e) => setPaid(+e.target.value)} aria-label={`Uplaćeno – ${team.name}`} /></td>
+      <td><span className={`badge ${badge}`}>{label}</span></td>
+      <td className="hide-sm"><input value={note} maxLength={300} placeholder="npr. gotovina"
+        onChange={(e) => setNote(e.target.value)} aria-label={`Bilješka – ${team.name}`} /></td>
+      <td className="row" style={{ gap: '.4rem' }}>
+        {dirty && <button className="sm primary" disabled={busy} onClick={() => save()}>Spremi</button>}
+        {!dirty && team.status !== 'paid' && amount > 0 &&
+          <button className="sm" disabled={busy} onClick={() => { setPaid(amount); save(amount); }}>Plaćeno {fmtMoney(amount, currency)}</button>}
+      </td>
+    </tr>
   );
 }

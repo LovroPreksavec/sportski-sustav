@@ -181,3 +181,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 button.danger-solid { background: var(--danger); color: #fff; border-color: transparent; }
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 .danger-zone h2 { color: var(--danger); }
+
+/* ===== Kotizacija ===== */
+label.check { display: flex; align-items: center; gap: .5rem; font-weight: 600; font-size: .9rem; color: var(--text); }
+label.check input { width: auto; }
+.fee-sum { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.fee-sum > div { background: var(--surface-2); border-radius: 10px; padding: .6rem .8rem; }
+.fee-sum .v { font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; }

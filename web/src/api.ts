@@ -45,6 +45,14 @@ export interface Team { id: string; name: string; captain_id: string | null; cap
 export interface League {
   id: string; name: string; sport: string; points_win: number; points_draw: number; points_loss: number;
   rounds: 1 | 2; status: string; team_count?: number; match_count?: number; teams?: { id: string; name: string }[];
+  /** Kotizacija je opcionalna; fee_amount stiže iz baze kao numeric (string). */
+  fee_enabled?: boolean; fee_amount?: number | string; fee_currency?: string; fee_note?: string | null;
+}
+export type FeeStatus = 'paid' | 'partial' | 'unpaid' | 'n/a';
+export interface LeagueFees {
+  feeEnabled: boolean; feeAmount: number; feeCurrency: string; feeNote: string | null;
+  teams: { teamId: string; name: string; paid: number; paidAt: string | null; note: string | null; status: FeeStatus }[];
+  summary: { expected: number; collected: number; outstanding: number; teamCount: number };
 }
 export interface Match {
   id: string; league_id: string; league_name: string; round: number;

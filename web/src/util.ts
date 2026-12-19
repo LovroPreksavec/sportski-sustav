@@ -35,3 +35,9 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], pollMs?: 
 
 export const SEVERITY: Record<string, string> = { minor: 'Manje', major: 'Ozbiljno', unusable: 'Neuporabljivo' };
 export const ROLE_LABEL: Record<string, string> = { organizer: 'Organizator', captain: 'Kapetan', referee: 'Sudac' };
+
+/** Iznos s valutom, npr. 50 EUR -> "50,00 €". Nepoznata valuta -> "50,00 XYZ". */
+export function fmtMoney(amount: number, currency = 'EUR') {
+  try { return new Intl.NumberFormat('hr-HR', { style: 'currency', currency }).format(amount); }
+  catch { return `${amount.toFixed(2)} ${currency}`; }
+}

@@ -3,13 +3,15 @@ import { Link, useNavigate } from 'react-router-dom';
 import { get, post, type League } from '../api';
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading } from '../components/ui';
-import { useLoad } from '../util';
+import { Icon } from '../components/Icon';
+import { fmtMoney, useLoad } from '../util';
 
 export default function Leagues() {
   const { user } = useAuth();
   const nav = useNavigate();
   const leagues = useLoad(() => get<League[]>('/leagues'), []);
-  const [f, setF] = useState({ name: '', sport: 'nogomet', pointsWin: 3, pointsDraw: 1, pointsLoss: 0, rounds: 1 });
+  const [f, setF] = useState({ name: '', sport: 'nogomet', pointsWin: 3, pointsDraw: 1, pointsLoss: 0, rounds: 1,
+    feeEnabled: false, feeAmount: 0, feeCurrency: 'EUR', feeNote: '' });
   const [error, setError] = useState('');
 
   async function create(e: FormEvent) {
@@ -38,6 +40,21 @@ export default function Leagues() {
             </label>
             <button className="primary">Stvori ligu</button>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={f.feeEnabled} onChange={(e) => setF({ ...f, feeEnabled: e.target.checked })} />
+            <span>Naplaćuje se kotizacija</span>
+          </label>
+          {f.feeEnabled ? (
+            <div className="form-grid">
+              <label>Iznos po ekipi<input type="number" min={0} step="0.01" value={f.feeAmount}
+                onChange={(e) => setF({ ...f, feeAmount: +e.target.value })} /></label>
+              <label>Valuta<input value={f.feeCurrency} maxLength={8} onChange={(e) => setF({ ...f, feeCurrency: e.target.value.toUpperCase() })} /></label>
+              <label>Čemu služi<input value={f.feeNote} maxLength={300} placeholder="nagrade, suci, proslava…"
+                onChange={(e) => setF({ ...f, feeNote: e.target.value })} /></label>
+            </div>
+          ) : (
+            <p className="small muted">Za školska i besplatna natjecanja ostavi isključeno – tada se kotizacija nigdje ne prikazuje.</p>
+          )}
           <ErrorBox msg={error} />
         </form>
       )}
@@ -48,6 +65,7 @@ export default function Leagues() {
               <div className="row between"><h2>{l.name}</h2><span className={`badge ${l.status === 'active' ? 'ok' : ''}`}>{l.status === 'active' ? 'U tijeku' : l.status === 'draft' ? 'Priprema' : 'Završena'}</span></div>
               <div className="muted">{l.sport} · {l.team_count} ekipa · {l.match_count} utakmica</div>
               <div className="small muted">Bodovanje {l.points_win}-{l.points_draw}-{l.points_loss}</div>
+              {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi</div>}
             </Link>
           ))}
         </div>
