@@ -4,7 +4,7 @@ import { get, post, setToken, setUnauthorizedHandler, type User } from './api';
 interface AuthState {
   user: User | null; loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, name: string, password: string) => Promise<{ email: string; mailSent: boolean }>;
+  register: (email: string, name: string, password: string) => Promise<{ email: string }>;
   /** Prijava gotovim tokenom (npr. nakon potvrde emaila). */
   acceptSession: (r: { token: string; user: User }) => void;
   logout: () => void;

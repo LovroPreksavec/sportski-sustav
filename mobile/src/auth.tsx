@@ -6,7 +6,7 @@ interface AuthState {
   user: User | null; loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   /** Registracija ne prijavljuje: prvo treba potvrditi email (poveznica iz maila). */
-  register: (email: string, name: string, password: string) => Promise<{ email: string; mailSent: boolean }>;
+  register: (email: string, name: string, password: string) => Promise<{ email: string }>;
   logout: () => Promise<void>;
 }
 const Ctx = createContext<AuthState>(null!);

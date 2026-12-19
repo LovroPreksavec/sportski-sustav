@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, signToken, requireRole, type Role } from '../lib/auth.js';
-import { publicBaseUrl, sendMail, verificationMail } from '../lib/mail.js';
+import { publicBaseUrl, queueMail, verificationMail } from '../lib/mail.js';
 
 export const auth = Router();
 
@@ -19,15 +19,14 @@ const publicUser = (u: { id: string; email: string; name: string; role: Role }) 
 const VERIFY_TTL_H = 24;
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');
 
-/** Novi jednokratni token (u bazi samo njegov hash) + mail s poveznicom. Greška slanja se logira, ne ruši zahtjev. */
+/** Novi jednokratni token (u bazi samo njegov hash) + mail s poveznicom (šalje se u pozadini). */
 async function sendVerification(user: { id: string; email: string; name: string }) {
   const token = randomBytes(32).toString('base64url');
   await pool.query(
     `UPDATE users SET verify_token_hash = $2, verify_token_expires = now() + make_interval(hours => $3) WHERE id = $1`,
     [user.id, hashToken(token), VERIFY_TTL_H]);
   const link = `${publicBaseUrl()}/potvrda-emaila?token=${token}`;
-  try { await sendMail(verificationMail(user.email, user.name, link)); return true; }
-  catch (e) { console.error('[mail] slanje nije uspjelo:', e); return false; }
+  queueMail(verificationMail(user.email, user.name, link));
 }
 
 auth.post('/register', limiter, wrap(async (req, res) => {
@@ -50,8 +49,8 @@ auth.post('/register', limiter, wrap(async (req, res) => {
     return rows[0];
   });
   // Bez tokena: prijava je moguća tek nakon potvrde emaila.
-  const mailSent = await sendVerification(user);
-  res.status(201).json({ verificationRequired: true, email: user.email, mailSent });
+  await sendVerification(user);
+  res.status(201).json({ verificationRequired: true, email: user.email });
 }));
 
 auth.post('/login', limiter, wrap(async (req, res) => {

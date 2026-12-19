@@ -8,7 +8,10 @@ export interface Mail { to: string; subject: string; text: string; html: string 
 export const outbox: Mail[] = [];
 
 let transport: Transporter | null = null;
-const getTransport = () => (transport ??= config.smtpUrl ? nodemailer.createTransport(config.smtpUrl) : null);
+// Kratki rokovi: nedostupan SMTP (npr. blokiran port) ne smije satima držati otvorene veze.
+const getTransport = () => (transport ??= config.smtpUrl
+  ? nodemailer.createTransport({ url: config.smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 })
+  : null);
 
 export async function sendMail(mail: Mail): Promise<void> {
   outbox.push(mail);
@@ -19,6 +22,16 @@ export async function sendMail(mail: Mail): Promise<void> {
     return;
   }
   await t.sendMail({ from: config.mailFrom, ...mail });
+}
+
+/**
+ * Šalje mail u pozadini – HTTP odgovor ne čeka SMTP (spor ili nedostupan poslužitelj ne smije zaglaviti registraciju).
+ * Ako slanje ne uspije, sadržaj (s poveznicom) ostaje u logu da ga administrator može proslijediti.
+ */
+export function queueMail(mail: Mail): void {
+  sendMail(mail).catch((e: Error) => {
+    console.error(`[mail] slanje za ${mail.to} nije uspjelo (${e.message}). Sadržaj:\n${mail.text}\n`);
+  });
 }
 
 /** Javna adresa weba za poveznice u mailovima (nikad iz Host zaglavlja zahtjeva – to bi se dalo podmetnuti). */
