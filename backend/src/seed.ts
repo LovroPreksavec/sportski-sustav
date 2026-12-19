@@ -14,7 +14,7 @@ if ((await pool.query('SELECT 1 FROM users LIMIT 1')).rowCount) {
 const hash = await bcrypt.hash('demo12345', 10);
 await tx(async (c) => {
   const user = async (email: string, name: string, role: string) =>
-    (await c.query('INSERT INTO users(email,name,password_hash,role) VALUES ($1,$2,$3,$4) RETURNING id', [email, name, hash, role])).rows[0].id as string;
+    (await c.query('INSERT INTO users(email,name,password_hash,role,email_verified_at) VALUES ($1,$2,$3,$4,now()) RETURNING id', [email, name, hash, role])).rows[0].id as string;
   await user('organizator@demo.hr', 'Ana Organizator', 'organizer');
   const k1 = await user('kapetan1@demo.hr', 'Ivan Kapetan', 'captain');
   const k2 = await user('kapetan2@demo.hr', 'Maja Kapetan', 'captain');
