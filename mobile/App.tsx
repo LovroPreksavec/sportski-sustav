@@ -16,20 +16,21 @@ import MatchesScreen from './src/screens/MatchesScreen';
 import ResultScreen from './src/screens/ResultScreen';
 import EquipmentScreen from './src/screens/EquipmentScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
+import { Icon, type IconName } from './src/icons';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const icon = (e: string) => ({ focused }: { focused: boolean }) => <Text style={{ fontSize: 20, opacity: focused ? 1 : 0.55 }}>{e}</Text>;
+const icon = (name: IconName) => ({ color, size }: { color: string; size: number }) => <Icon name={name} color={color} size={Math.min(size, 24)} />;
 
 function Tabs() {
   return (
     <Tab.Navigator screenOptions={{ headerShown: true }}>
-      <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Početna', tabBarIcon: icon('🏠') }} />
-      <Tab.Screen name="CheckIn" component={CheckInScreen} options={{ title: 'Check-in', tabBarIcon: icon('📷') }} />
-      <Tab.Screen name="Matches" component={MatchesScreen} options={{ title: 'Utakmice', tabBarIcon: icon('⚽') }} />
-      <Tab.Screen name="Equipment" component={EquipmentScreen} options={{ title: 'Oprema', tabBarIcon: icon('🧰') }} />
-      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil', tabBarIcon: icon('👤') }} />
+      <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Početna', tabBarIcon: icon('home') }} />
+      <Tab.Screen name="CheckIn" component={CheckInScreen} options={{ title: 'Check-in', tabBarIcon: icon('qr') }} />
+      <Tab.Screen name="Matches" component={MatchesScreen} options={{ title: 'Utakmice', tabBarIcon: icon('ball') }} />
+      <Tab.Screen name="Equipment" component={EquipmentScreen} options={{ title: 'Oprema', tabBarIcon: icon('toolbox') }} />
+      <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil', tabBarIcon: icon('user') }} />
     </Tab.Navigator>
   );
 }

@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ReactNode } from 'react';
 import { useTheme } from './theme';
+import { Icon, type IconName } from './icons';
 
 export function Screen({ children, scroll = true, pad = true }: { children: ReactNode; scroll?: boolean; pad?: boolean }) {
   const { p } = useTheme();
@@ -67,10 +68,15 @@ export function Chip({ label, active, onPress }: { label: string; active?: boole
   );
 }
 
-export function Banner({ kind, children }: { kind: 'error' | 'info' | 'warn' | 'ok'; children: ReactNode }) {
+export function Banner({ kind, icon, children }: { kind: 'error' | 'info' | 'warn' | 'ok'; icon?: IconName; children: ReactNode }) {
   const { p } = useTheme();
   const c = kind === 'error' ? p.danger : kind === 'warn' ? p.warn : kind === 'ok' ? p.ok : p.accent;
-  return <View style={{ borderColor: c, borderWidth: 1, borderRadius: 12, padding: 12, backgroundColor: p.surface }}><Text style={{ color: c, fontWeight: '600' }}>{children}</Text></View>;
+  return (
+    <View style={{ borderColor: c, borderWidth: 1, borderRadius: 12, padding: 12, backgroundColor: p.surface, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {icon && <Icon name={icon} size={18} color={c} />}
+      <Text style={{ color: c, fontWeight: '600', flexShrink: 1 }}>{children}</Text>
+    </View>
+  );
 }
 
 export const Empty = ({ children }: { children: ReactNode }) => <Muted style={{ textAlign: 'center', padding: 24 }}>{children}</Muted>;

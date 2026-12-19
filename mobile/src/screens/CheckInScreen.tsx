@@ -5,6 +5,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { post } from '../api';
 import { useTheme } from '../theme';
 import { Banner, Btn, Card, fmt, H1, Muted, T } from '../ui';
+import { Icon } from '../icons';
 
 interface Result { venue: string; title: string; start: string; end: string; alreadyCheckedIn: boolean }
 
@@ -49,7 +50,10 @@ export default function CheckInScreen() {
         <View style={{ padding: 20, gap: 14, flex: 1, justifyContent: 'center' }}>
           {result ? (
             <Card>
-              <H1>{result.alreadyCheckedIn ? 'Već si prijavljen ✔' : 'Prijava uspješna ✅'}</H1>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Icon name="checkCircle" size={28} color={p.ok} />
+                <H1>{result.alreadyCheckedIn ? 'Već si prijavljen' : 'Prijava uspješna'}</H1>
+              </View>
               <T bold>{result.venue}</T><T>{result.title}</T><Muted>{fmt(result.start)} – {new Date(result.end).toLocaleTimeString('hr-HR', { hour: '2-digit', minute: '2-digit' })}</Muted>
             </Card>
           ) : <Banner kind="error">{error}</Banner>}

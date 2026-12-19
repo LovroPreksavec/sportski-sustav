@@ -1,0 +1,56 @@
+import { Text, View } from 'react-native';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import type { ReactNode } from 'react';
+import { useTheme } from './theme';
+
+/** SVG ikone (stroke, 24×24) – iste kao u web aplikaciji. */
+const PATHS = {
+  home: <><Path d="M3 10.5 12 3l9 7.5" /><Path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" /></>,
+  qr: <><Rect x="3" y="3" width="7" height="7" rx="1" /><Rect x="14" y="3" width="7" height="7" rx="1" /><Rect x="3" y="14" width="7" height="7" rx="1" /><Path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4h-4M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01" /></>,
+  ball: <><Circle cx="12" cy="12" r="9" /><Path d="m12 7.5 4.3 3.1-1.6 5h-5.4l-1.6-5L12 7.5Z" /><Path d="M12 3v4.5M16.3 10.6l4.3-1.4M14.7 15.6l2.6 3.7M9.3 15.6l-2.6 3.7M7.7 10.6 3.4 9.2" /></>,
+  toolbox: <><Rect x="2.5" y="8" width="19" height="12" rx="2" /><Path d="M8.5 8V5.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5V8" /><Path d="M2.5 13h19M9.5 11.5v3M14.5 11.5v3" /></>,
+  user: <><Circle cx="12" cy="8" r="4" /><Path d="M4 21a8 8 0 0 1 16 0" /></>,
+  check: <Path d="m4.5 12.5 5 5 10-11" />,
+  checkCircle: <><Circle cx="12" cy="12" r="9" /><Path d="m8 12.5 3 3 5-6" /></>,
+  clock: <><Circle cx="12" cy="12" r="9" /><Path d="M12 7v5l3 2" /></>,
+  bell: <><Path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><Path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
+  arrowRight: <Path d="M5 12h14M13 6l6 6-6 6" />,
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color?: string }) {
+  const { p } = useTheme();
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color ?? p.text}
+      strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      {PATHS[name]}
+    </Svg>
+  );
+}
+
+/** Logo TerenLiga – isti kao na webu (teren odozgo). */
+export function Logo({ size = 36 }: { size?: number }) {
+  const { p } = useTheme();
+  return (
+    <Svg width={size} height={size} viewBox="0 0 32 32">
+      <Rect width="32" height="32" rx="8" fill={p.accent} />
+      <Rect x="5.5" y="8.5" width="21" height="15" rx="2" fill="none" stroke={p.accentText} strokeWidth={1.8} strokeLinejoin="round" />
+      <Path d="M16 8.5v15M5.5 12.5h3v7h-3M26.5 12.5h-3v7h3" fill="none" stroke={p.accentText} strokeWidth={1.8} strokeLinejoin="round" />
+      <Circle cx="16" cy="16" r="3" fill="none" stroke={p.accentText} strokeWidth={1.8} />
+      <Circle cx="16" cy="16" r="1.1" fill={p.accentText} />
+    </Svg>
+  );
+}
+
+/** Ikona + tekst u jednom redu. */
+export function IconText({ name, color, size = 16, children, bold }: { name: IconName; color?: string; size?: number; children: ReactNode; bold?: boolean }) {
+  const { p } = useTheme();
+  const c = color ?? p.text;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+      <Icon name={name} size={size} color={c} />
+      <Text style={{ color: c, fontSize: 15, fontWeight: bold ? '700' : '400', flexShrink: 1 }}>{children}</Text>
+    </View>
+  );
+}

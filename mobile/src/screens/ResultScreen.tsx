@@ -59,8 +59,8 @@ export default function ResultScreen({ route, navigation }: any) {
         <Counter name={match.away_name} value={away} onChange={(v) => update(home, v)} />
       </View>
       {waiting > 0
-        ? <Banner kind="warn">⏳ Spremljeno na uređaju, šalje se čim bude veze.</Banner>
-        : started && <Banner kind="ok">✓ Sinkronizirano – rezultat je vidljiv uživo.</Banner>}
+        ? <Banner kind="warn" icon="clock">Spremljeno na uređaju, šalje se čim bude veze.</Banner>
+        : started && <Banner kind="ok" icon="checkCircle">Sinkronizirano – rezultat je vidljiv uživo.</Banner>}
       {!started && <Btn kind="ghost" title="Počni utakmicu (0 : 0)" onPress={() => update(0, 0)} />}
       <Btn title="Završi utakmicu" onPress={finish} disabled={!started} />
     </Screen>
