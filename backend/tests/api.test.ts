@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { migrate } from '../src/migrate.js';
 import { pool } from '../src/db.js';
+import { outbox } from '../src/lib/mail.js';
 
 const app = createApp();
 const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?: string) => {
@@ -14,10 +15,21 @@ let org = '', cap1 = '', cap2 = '', ref = '', refId = '';
 let venueId = '', qr = '';
 const future = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
+/** Token iz zadnjeg maila za potvrdu poslanog na adresu. */
+const mailToken = (email: string) => {
+  const m = [...outbox].reverse().find((x) => x.to === email);
+  return m?.text.match(/potvrda-emaila\?token=([\w-]+)/)?.[1] ?? '';
+};
+
+/** Registracija + potvrda emaila (poveznica iz maila) => prijavljeni korisnik. */
 async function register(email: string, name: string) {
   const r = await api('post', '/auth/register').send({ email, name, password: 'lozinka123' });
   expect(r.status).toBe(201);
-  return r.body as { token: string; user: { id: string; role: string } };
+  expect(r.body.verificationRequired).toBe(true);
+  expect(r.body.token).toBeUndefined();
+  const v = await api('post', '/auth/verify-email').send({ token: mailToken(email) });
+  expect(v.status).toBe(200);
+  return v.body as { token: string; user: { id: string; role: string } };
 }
 
 beforeAll(async () => {
@@ -36,6 +48,38 @@ beforeAll(async () => {
   venueId = v.body.id; qr = v.body.qr_token;
 });
 afterAll(() => pool.end());
+
+describe('potvrda emaila', () => {
+  it('bez potvrde nema prijave; poveznica iz maila potvrđuje i prijavljuje', async () => {
+    const r = await api('post', '/auth/register').send({ email: 'Novi@Test.hr', name: 'Novi Korisnik', password: 'lozinka123' });
+    expect(r.status).toBe(201);
+    const login = await api('post', '/auth/login').send({ email: 'novi@test.hr', password: 'lozinka123' });
+    expect(login.status).toBe(403);
+    expect(login.body.code).toBe('EMAIL_NOT_VERIFIED');
+
+    const first = mailToken('novi@test.hr');
+    expect((await api('post', '/auth/resend-verification').send({ email: 'novi@test.hr' })).status).toBe(204);
+    const second = mailToken('novi@test.hr');
+    expect(second).not.toBe(first);
+    // stari token više ne vrijedi
+    expect((await api('post', '/auth/verify-email').send({ token: first })).status).toBe(400);
+
+    const v = await api('post', '/auth/verify-email').send({ token: second });
+    expect(v.status).toBe(200);
+    expect(v.body.user.role).toBe('captain');
+    // jednokratan
+    expect((await api('post', '/auth/verify-email').send({ token: second })).status).toBe(400);
+    expect((await api('post', '/auth/login').send({ email: 'novi@test.hr', password: 'lozinka123' })).status).toBe(200);
+  });
+
+  it('isti email ne može dvaput; resend za nepostojeći email ne otkriva ništa', async () => {
+    const r = await api('post', '/auth/register').send({ email: 'org@test.hr', name: 'Netko', password: 'lozinka123' });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('EMAIL_TAKEN');
+    expect((await api('post', '/auth/resend-verification').send({ email: 'nema@test.hr' })).status).toBe(204);
+    expect((await api('post', '/auth/verify-email').send({ token: 'x'.repeat(43) })).status).toBe(400);
+  });
+});
 
 describe('role-based pristup', () => {
   it('bez tokena je 401', async () => { expect((await api('get', '/venues')).status).toBe(401); });
