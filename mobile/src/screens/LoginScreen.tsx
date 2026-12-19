@@ -22,7 +22,7 @@ export default function LoginScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.bg, justifyContent: 'center', padding: 24, gap: 14 }}>
       <View style={{ gap: 4 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}><Logo /><H1>TerenLiga</H1></View><Muted>Prijavi se računom s weba. Račun otvaraš na web aplikaciji.</Muted></View>
       <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
-      <Field label="Lozinka" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" onSubmitEditing={submit} />
+      <Field label="Lozinka" value={password} onChangeText={setPassword} password autoComplete="password" onSubmitEditing={submit} />
       {!!error && <Banner kind="error">{error}</Banner>}
       <Btn title="Prijavi se" onPress={submit} busy={busy} disabled={!email || !password} />
       <Muted>Poslužitelj: {API_URL}</Muted>

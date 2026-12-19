@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTheme } from './theme';
 import { Icon, type IconName } from './icons';
 
@@ -46,13 +46,26 @@ export function Btn({ title, onPress, kind = 'primary', disabled, busy, style }:
   );
 }
 
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+/** Polje za unos. `password` dodaje gumb za prikaz/skrivanje lozinke. */
+export function Field({ label, password, ...props }: TextInputProps & { label: string; password?: boolean }) {
   const { p } = useTheme();
+  const [show, setShow] = useState(false);
   return (
     <View style={{ gap: 4 }}>
       <Text style={{ color: p.muted, fontWeight: '600', fontSize: 13 }}>{label}</Text>
-      <TextInput placeholderTextColor={p.muted} {...props}
-        style={{ backgroundColor: p.surface, color: p.text, borderColor: p.border, borderWidth: 1, borderRadius: 12, padding: 12, fontSize: 16 }} />
+      <View style={{ justifyContent: 'center' }}>
+        <TextInput placeholderTextColor={p.muted} {...props} secureTextEntry={password ? !show : props.secureTextEntry}
+          autoCapitalize={password ? 'none' : props.autoCapitalize} autoCorrect={password ? false : props.autoCorrect}
+          style={{ backgroundColor: p.surface, color: p.text, borderColor: p.border, borderWidth: 1, borderRadius: 12,
+            padding: 12, paddingRight: password ? 48 : 12, fontSize: 16 }} />
+        {password && (
+          <Pressable onPress={() => setShow((s) => !s)} hitSlop={8} accessibilityRole="button"
+            accessibilityLabel={show ? 'Sakrij lozinku' : 'Prikaži lozinku'}
+            style={{ position: 'absolute', right: 6, padding: 8 }}>
+            <Icon name={show ? 'eyeOff' : 'eye'} size={20} color={p.muted} />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
