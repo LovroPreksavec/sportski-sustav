@@ -6,7 +6,9 @@ import { z } from 'zod';
 import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, signToken, requireRole, type Role } from '../lib/auth.js';
-import { publicBaseUrl, queueMail, verificationMail } from '../lib/mail.js';
+import { accountDeletedMail, deleteRequestMail, publicBaseUrl, queueMail, verificationMail } from '../lib/mail.js';
+import { notifyFreedSlot } from '../lib/notify.js';
+import type { PoolClient } from 'pg';
 
 export const auth = Router();
 
@@ -55,7 +57,7 @@ auth.post('/register', limiter, wrap(async (req, res) => {
 
 auth.post('/login', limiter, wrap(async (req, res) => {
   const b = z.object({ email: z.string().email(), password: z.string() }).parse(req.body);
-  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1', [b.email.toLowerCase()]);
+  const { rows } = await pool.query('SELECT * FROM users WHERE email = $1 AND deleted_at IS NULL', [b.email.toLowerCase()]);
   const u = rows[0];
   if (!u || !(await bcrypt.compare(b.password, u.password_hash))) throw new HttpError(401, 'Pogrešan email ili lozinka.');
   if (!u.email_verified_at) throw new HttpError(403, 'Email još nije potvrđen. Otvori poveznicu iz maila ili zatraži novu.', 'EMAIL_NOT_VERIFIED');
@@ -82,7 +84,7 @@ auth.post('/resend-verification', resendLimiter, wrap(async (req, res) => {
 }));
 
 auth.get('/me', requireAuth, wrap(async (req, res) => {
-  const { rows } = await pool.query('SELECT id, email, name, role FROM users WHERE id = $1', [req.user!.id]);
+  const { rows } = await pool.query('SELECT id, email, name, role FROM users WHERE id = $1 AND deleted_at IS NULL', [req.user!.id]);
   if (!rows[0]) throw new HttpError(401, 'Korisnik više ne postoji.');
   res.json(rows[0]);
 }));
@@ -93,12 +95,73 @@ auth.post('/push-token', requireAuth, wrap(async (req, res) => {
   res.status(204).end();
 }));
 
+// --- Brisanje računa: zahtjev lozinkom -> mail s poveznicom -> potvrda ---
+const DELETE_TTL_H = 1;
+
+/** Sustav mora uvijek imati barem jednog organizatora. */
+async function assertNotLastOrganizer(c: PoolClient | typeof pool, user: { id: string; role: Role }) {
+  if (user.role !== 'organizer') return;
+  const others = await c.query(`SELECT 1 FROM users WHERE role = 'organizer' AND deleted_at IS NULL AND id <> $1 LIMIT 1`, [user.id]);
+  if (!others.rowCount) {
+    throw new HttpError(409, 'Ti si jedini organizator. Prije brisanja računa dodijeli ulogu organizatora nekom drugom.', 'LAST_ORGANIZER');
+  }
+}
+
+auth.post('/delete-account', requireAuth, limiter, wrap(async (req, res) => {
+  const { password } = z.object({ password: z.string().min(1).max(100) }).parse(req.body);
+  const { rows } = await pool.query('SELECT id, email, name, role, password_hash FROM users WHERE id = $1 AND deleted_at IS NULL', [req.user!.id]);
+  const u = rows[0];
+  if (!u) throw new HttpError(401, 'Račun više ne postoji.');
+  if (!(await bcrypt.compare(password, u.password_hash))) throw new HttpError(403, 'Pogrešna lozinka.', 'WRONG_PASSWORD');
+  await assertNotLastOrganizer(pool, u);
+
+  const token = randomBytes(32).toString('base64url');
+  await pool.query(
+    `UPDATE users SET delete_token_hash = $2, delete_token_expires = now() + make_interval(hours => $3) WHERE id = $1`,
+    [u.id, hashToken(token), DELETE_TTL_H]);
+  queueMail(deleteRequestMail(u.email, u.name, `${publicBaseUrl()}/brisanje-racuna?token=${token}`));
+  res.status(202).json({ email: u.email });
+}));
+
+auth.post('/delete-account/confirm', limiter, wrap(async (req, res) => {
+  const { token } = z.object({ token: z.string().min(20).max(200) }).parse(req.body);
+  const { user, freed } = await tx(async (c) => {
+    await c.query('SELECT pg_advisory_xact_lock(42)'); // isti ključ kao registracija: broj organizatora se ne mijenja ispod nas
+    const { rows } = await c.query(
+      `SELECT id, email, name, role FROM users
+        WHERE delete_token_hash = $1 AND delete_token_expires > now() AND deleted_at IS NULL FOR UPDATE`, [hashToken(token)]);
+    const u = rows[0];
+    if (!u) throw new HttpError(400, 'Poveznica nije ispravna ili je istekla. Zatraži brisanje ponovno.', 'INVALID_TOKEN');
+    await assertNotLastOrganizer(c, u);
+
+    // Buduće osobne rezervacije se otkazuju (termini utakmica pripadaju ligi i ostaju).
+    const cancelled = await c.query<{ venue_id: string; during: string }>(
+      `UPDATE bookings SET status = 'cancelled'
+        WHERE user_id = $1 AND status = 'confirmed' AND match_id IS NULL AND upper(during) > now()
+        RETURNING venue_id, during::text`, [u.id]);
+    await c.query('DELETE FROM slot_watches WHERE user_id = $1', [u.id]);
+    await c.query('UPDATE teams SET captain_id = NULL WHERE captain_id = $1', [u.id]);
+    await c.query(`UPDATE matches SET referee_id = NULL WHERE referee_id = $1 AND status <> 'finished'`, [u.id]);
+    // Anonimizacija: osobni podaci nestaju, povijest (odigrane utakmice, prijave štete) ostaje bez imena.
+    const junk = await bcrypt.hash(randomBytes(32).toString('hex'), 10);
+    await c.query(
+      `UPDATE users SET email = 'obrisan-' || id || '@deleted.invalid', name = 'Obrisani korisnik', password_hash = $2,
+              push_token = NULL, deleted_at = now(), delete_token_hash = NULL, delete_token_expires = NULL,
+              verify_token_hash = NULL, verify_token_expires = NULL
+        WHERE id = $1`, [u.id, junk]);
+    return { user: u, freed: cancelled.rows };
+  });
+  res.json({ ok: true });
+  queueMail(accountDeletedMail(user.email, user.name));
+  for (const f of freed) notifyFreedSlot(f.venue_id, f.during).catch((e) => console.warn(e));
+}));
+
 // --- Upravljanje korisnicima (organizator) ---
 export const users = Router();
 users.use(requireAuth, requireRole('organizer'));
 
 users.get('/', wrap(async (_req, res) => {
-  const { rows } = await pool.query('SELECT id, email, name, role, created_at FROM users ORDER BY created_at');
+  const { rows } = await pool.query('SELECT id, email, name, role, created_at FROM users WHERE deleted_at IS NULL ORDER BY created_at');
   res.json(rows);
 }));
 
@@ -107,7 +170,7 @@ users.patch('/:id/role', wrap(async (req, res) => {
   if (req.params.id === req.user!.id && role !== 'organizer') {
     throw new HttpError(400, 'Ne možete sami sebi ukloniti ulogu organizatora.');
   }
-  const { rows } = await pool.query('UPDATE users SET role = $2 WHERE id = $1 RETURNING id, email, name, role', [req.params.id, role]);
+  const { rows } = await pool.query('UPDATE users SET role = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id, email, name, role', [req.params.id, role]);
   if (!rows[0]) throw new HttpError(404, 'Korisnik ne postoji.');
   res.json(rows[0]);
 }));
@@ -115,6 +178,6 @@ users.patch('/:id/role', wrap(async (req, res) => {
 // Popis sudaca/kapetana (za dropdown pri dodjeli) dostupan organizatoru.
 users.get('/by-role/:role', wrap(async (req, res) => {
   const role = z.enum(['organizer', 'captain', 'referee']).parse(req.params.role);
-  const { rows } = await pool.query('SELECT id, name, email FROM users WHERE role = $1 ORDER BY name', [role]);
+  const { rows } = await pool.query('SELECT id, name, email FROM users WHERE role = $1 AND deleted_at IS NULL ORDER BY name', [role]);
   res.json(rows);
 }));

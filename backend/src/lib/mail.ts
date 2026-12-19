@@ -48,6 +48,34 @@ export function publicBaseUrl(): string {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+const wrapHtml = (body: string) => `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;color:#0f172a">
+  <h2 style="margin:0 0 12px">Teren<span style="color:#2563eb">Liga</span></h2>
+${body}
+</div>`;
+
+export function deleteRequestMail(to: string, name: string, link: string): Mail {
+  return {
+    to,
+    subject: 'Potvrdi brisanje računa – TerenLiga',
+    text: `Bok ${name},\n\nzatraženo je brisanje tvog TerenLiga računa. Za konačno brisanje otvori poveznicu (vrijedi 1 sat):\n${link}\n\nAko nisi ti zatražio brisanje, zanemari ovaj mail i promijeni lozinku – račun ostaje kakav jest.`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>zatraženo je <strong>brisanje tvog računa</strong>. Za konačno brisanje otvori poveznicu i potvrdi:</p>
+  <p><a href="${esc(link)}" style="display:inline-block;background:#dc2626;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Obriši račun</a></p>
+  <p style="font-size:13px;color:#5b6678">Poveznica vrijedi 1 sat. Ako nisi ti zatražio brisanje, zanemari ovaj mail – račun ostaje kakav jest.</p>`),
+  };
+}
+
+export function accountDeletedMail(to: string, name: string): Mail {
+  return {
+    to,
+    subject: 'Račun je obrisan – TerenLiga',
+    text: `Bok ${name},\n\ntvoj TerenLiga račun je obrisan. Osobni podaci su uklonjeni, a tvoje buduće rezervacije otkazane.\n\nHvala što si koristio TerenLigu.`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>tvoj TerenLiga račun je <strong>obrisan</strong>. Osobni podaci su uklonjeni, a tvoje buduće rezervacije otkazane.</p>
+  <p style="font-size:13px;color:#5b6678">Hvala što si koristio TerenLigu.</p>`),
+  };
+}
+
 export function verificationMail(to: string, name: string, link: string): Mail {
   return {
     to,
