@@ -16,7 +16,7 @@ export const setToken = async (t: string | null) => {
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 /** Mrežna greška (nema veze s poslužiteljem) – razlikuje se od odgovora poslužitelja s greškom. */
 export class NetworkError extends Error {}
@@ -36,7 +36,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) onUnauthorized();
-    throw new ApiError(res.status, data.error ?? 'Došlo je do greške.');
+    throw new ApiError(res.status, data.error ?? 'Došlo je do greške.', data.code);
   }
   return data as T;
 }

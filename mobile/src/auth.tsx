@@ -5,6 +5,8 @@ import { registerForPush } from './push';
 interface AuthState {
   user: User | null; loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  /** Registracija ne prijavljuje: prvo treba potvrditi email (poveznica iz maila). */
+  register: (email: string, name: string, password: string) => Promise<{ email: string; mailSent: boolean }>;
   logout: () => Promise<void>;
 }
 const Ctx = createContext<AuthState>(null!);
@@ -38,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const r = await post<{ token: string; user: User }>('/auth/login', { email, password });
         await setToken(r.token); setUser(r.user);
       },
+      register: (email, name, password) => post('/auth/register', { email, name, password }),
     }}>{children}</Ctx.Provider>
   );
 }
