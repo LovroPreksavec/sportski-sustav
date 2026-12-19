@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth';
-import { ErrorBox } from '../components/ui';
+import { ErrorBox, PasswordInput } from '../components/ui';
 import { Brand } from '../components/Icon';
 
 export default function Login() {
@@ -29,7 +29,7 @@ export default function Login() {
         </div>
         {mode === 'register' && <label>Ime i prezime<input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} autoComplete="name" /></label>}
         <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></label>
-        <label>Lozinka<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === 'register' ? 8 : 1}
+        <label>Lozinka<PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} required minLength={mode === 'register' ? 8 : 1}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
         <ErrorBox msg={error} />
         <button className="primary" disabled={busy} style={{ justifyContent: 'center' }}>{mode === 'login' ? 'Prijavi se' : 'Registriraj se'}</button>
