@@ -15,5 +15,11 @@ export const config = {
   webDist: process.env.WEB_DIST || '',
   /** Iza reverse proxyja/tunela (npr. "loopback" ili "1"), da rate-limit vidi pravu IP adresu. */
   trustProxy: process.env.TRUST_PROXY || '',
+  /** SMTP za slanje mailova, npr. smtps://korisnik:lozinka@smtp.gmail.com:465. Prazno = poveznica se samo ispiše u log. */
+  smtpUrl: process.env.SMTP_URL || '',
+  mailFrom: process.env.MAIL_FROM || 'TerenLiga <no-reply@terenliga.local>',
+  /** Javna adresa web aplikacije (za poveznice u mailu). Ili APP_URL_FILE: datoteka s adresom (npr. promjenjiva domena tunela). */
+  appUrl: process.env.APP_URL || '',
+  appUrlFile: process.env.APP_URL_FILE || '',
   isProd,
 };

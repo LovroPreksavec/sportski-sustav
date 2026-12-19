@@ -1,0 +1,52 @@
+import { readFileSync } from 'node:fs';
+import nodemailer, { type Transporter } from 'nodemailer';
+import { config } from '../config.js';
+
+export interface Mail { to: string; subject: string; text: string; html: string }
+
+/** Zadnji poslani mailovi (u memoriji) – koriste ih testovi. */
+export const outbox: Mail[] = [];
+
+let transport: Transporter | null = null;
+const getTransport = () => (transport ??= config.smtpUrl ? nodemailer.createTransport(config.smtpUrl) : null);
+
+export async function sendMail(mail: Mail): Promise<void> {
+  outbox.push(mail);
+  if (outbox.length > 50) outbox.shift();
+  const t = getTransport();
+  if (!t) {
+    if (process.env.NODE_ENV !== 'test') console.log(`[mail] SMTP nije podešen – mail za ${mail.to} nije poslan:\n${mail.text}\n`);
+    return;
+  }
+  await t.sendMail({ from: config.mailFrom, ...mail });
+}
+
+/** Javna adresa weba za poveznice u mailovima (nikad iz Host zaglavlja zahtjeva – to bi se dalo podmetnuti). */
+export function publicBaseUrl(): string {
+  if (config.appUrl) return config.appUrl.replace(/\/$/, '');
+  if (config.appUrlFile) {
+    try {
+      const u = readFileSync(config.appUrlFile, 'utf8').trim();
+      if (/^https?:\/\/\S+$/.test(u)) return u.replace(/\/$/, '');
+    } catch { /* datoteka još ne postoji */ }
+  }
+  return `http://localhost:${config.port}`;
+}
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function verificationMail(to: string, name: string, link: string): Mail {
+  return {
+    to,
+    subject: 'Potvrdi svoju email adresu – TerenLiga',
+    text: `Bok ${name},\n\npotvrdi svoju email adresu otvaranjem poveznice (vrijedi 24 sata):\n${link}\n\nAko nisi otvorio račun na TerenLigi, zanemari ovaj mail.`,
+    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;color:#0f172a">
+  <h2 style="margin:0 0 12px">Teren<span style="color:#2563eb">Liga</span></h2>
+  <p>Bok ${esc(name)},</p>
+  <p>potvrdi svoju email adresu kako bi se mogao prijaviti:</p>
+  <p><a href="${esc(link)}" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Potvrdi email</a></p>
+  <p style="font-size:13px;color:#5b6678">Poveznica vrijedi 24 sata. Ako gumb ne radi, kopiraj adresu u preglednik:<br>${esc(link)}</p>
+  <p style="font-size:13px;color:#5b6678">Ako nisi otvorio račun na TerenLigi, zanemari ovaj mail.</p>
+</div>`,
+  };
+}
