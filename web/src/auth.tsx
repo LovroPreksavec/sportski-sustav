@@ -7,6 +7,8 @@ interface AuthState {
   register: (email: string, name: string, password: string) => Promise<{ email: string }>;
   /** Prijava gotovim tokenom (npr. nakon potvrde emaila). */
   acceptSession: (r: { token: string; user: User }) => void;
+  /** Osvježi prijavljenog korisnika (npr. nakon promjene postavki). */
+  setCurrentUser: (u: User) => void;
   logout: () => void;
 }
 const Ctx = createContext<AuthState>(null!);
@@ -30,6 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login: async (email, password) => finish(await post('/auth/login', { email, password })),
       register: (email, name, password) => post('/auth/register', { email, name, password }),
       acceptSession: finish,
+      setCurrentUser: setUser,
     }}>{children}</Ctx.Provider>
   );
 }

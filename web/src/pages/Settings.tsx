@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { THEMES, useTheme } from '../theme';
-import { post } from '../api';
+import { patch, post, type User } from '../api';
 import { Icon } from '../components/Icon';
 import { ErrorBox, PasswordInput } from '../components/ui';
 import { useAuth } from '../auth';
@@ -29,7 +29,35 @@ export default function Settings() {
         <p>{user?.name} · {user?.email}<br /><span className="badge">{user && ROLE_LABEL[user.role]}</span></p>
         <button onClick={logout}>Odjava</button>
       </div>
+      <NotificationsCard />
       <DeleteAccountCard />
+    </div>
+  );
+}
+
+/** Email obavijesti: podsjetnik na utakmicu i promjena termina/dvorane. */
+function NotificationsCard() {
+  const { user, setCurrentUser } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const on = user?.notify_email !== false;
+
+  async function toggle(next: boolean) {
+    setBusy(true); setError('');
+    try { setCurrentUser(await patch<User>('/auth/me/preferences', { notifyEmail: next })); }
+    catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="card">
+      <h2><Icon name="bell" /> Obavijesti</h2>
+      <p className="muted">Podsjetnik dan prije utakmice i obavijest o promjeni termina ili dvorane. Email stiže i kad nisi u aplikaciji.</p>
+      <label className="check">
+        <input type="checkbox" checked={on} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
+        <span>Šalji mi obavijesti na {user?.email}</span>
+      </label>
+      <ErrorBox msg={error} />
     </div>
   );
 }

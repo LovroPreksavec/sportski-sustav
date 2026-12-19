@@ -2,7 +2,7 @@
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
 export type Role = 'organizer' | 'captain' | 'referee';
-export interface User { id: string; email: string; name: string; role: Role }
+export interface User { id: string; email: string; name: string; role: Role; notify_email?: boolean }
 
 let token: string | null = localStorage.getItem('token');
 let onUnauthorized: () => void = () => {};
