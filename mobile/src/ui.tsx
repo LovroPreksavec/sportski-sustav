@@ -46,8 +46,8 @@ export function Btn({ title, onPress, kind = 'primary', disabled, busy, style }:
   );
 }
 
-/** Polje za unos. `password` dodaje gumb za prikaz/skrivanje lozinke. */
-export function Field({ label, password, ...props }: TextInputProps & { label: string; password?: boolean }) {
+/** Polje za unos. `password` dodaje gumb za prikaz/skrivanje lozinke; `error` crveni rub i poruku ispod. */
+export function Field({ label, password, error, ...props }: TextInputProps & { label: string; password?: boolean; error?: string }) {
   const { p } = useTheme();
   const [show, setShow] = useState(false);
   return (
@@ -56,7 +56,7 @@ export function Field({ label, password, ...props }: TextInputProps & { label: s
       <View style={{ justifyContent: 'center' }}>
         <TextInput placeholderTextColor={p.muted} {...props} secureTextEntry={password ? !show : props.secureTextEntry}
           autoCapitalize={password ? 'none' : props.autoCapitalize} autoCorrect={password ? false : props.autoCorrect}
-          style={{ backgroundColor: p.surface, color: p.text, borderColor: p.border, borderWidth: 1, borderRadius: 12,
+          style={{ backgroundColor: p.surface, color: p.text, borderColor: error ? p.danger : p.border, borderWidth: 1, borderRadius: 12,
             padding: 12, paddingRight: password ? 48 : 12, fontSize: 16 }} />
         {password && (
           <Pressable onPress={() => setShow((s) => !s)} hitSlop={8} accessibilityRole="button"
@@ -66,6 +66,7 @@ export function Field({ label, password, ...props }: TextInputProps & { label: s
           </Pressable>
         )}
       </View>
+      {!!error && <Text style={{ color: p.danger, fontSize: 13 }}>{error}</Text>}
     </View>
   );
 }
