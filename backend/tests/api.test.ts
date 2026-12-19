@@ -254,3 +254,45 @@ describe('oprema i oštećenja', () => {
     expect((await api('get', '/equipment', cap1)).body[0].status).toBe('ok');
   });
 });
+
+describe('brisanje računa', () => {
+  const deleteToken = (email: string) => {
+    const m = [...outbox].reverse().find((x) => x.to === email && x.subject.includes('brisanje'));
+    return m?.text.match(/brisanje-racuna\?token=([\w-]+)/)?.[1] ?? '';
+  };
+
+  it('lozinka -> mail s poveznicom -> potvrda: anonimizacija, otkazane rezervacije, sesija prestaje vrijediti', async () => {
+    const u = await register('brisi@test.hr', 'Za Brisanje');
+    const b = await api('post', '/bookings', u.token).send({ venueId, startsAt: future(300), endsAt: future(301) });
+    expect(b.status).toBe(201);
+
+    expect((await api('post', '/auth/delete-account', u.token).send({ password: 'kriva-lozinka' })).status).toBe(403);
+    const r = await api('post', '/auth/delete-account', u.token).send({ password: 'lozinka123' });
+    expect(r.status).toBe(202);
+    const token = deleteToken('brisi@test.hr');
+    expect(token).not.toBe('');
+    // samo zahtjev još ništa ne briše
+    expect((await api('get', '/auth/me', u.token)).status).toBe(200);
+
+    expect((await api('post', '/auth/delete-account/confirm').send({ token })).status).toBe(200);
+    expect(outbox.at(-1)?.subject).toContain('obrisan');
+    expect((await api('get', '/auth/me', u.token)).status).toBe(401);
+    expect((await api('post', '/auth/login').send({ email: 'brisi@test.hr', password: 'lozinka123' })).status).toBe(401);
+    expect((await api('post', '/auth/delete-account/confirm').send({ token })).status).toBe(400);   // jednokratno
+
+    const row = (await pool.query(`SELECT email, name, deleted_at FROM users WHERE id = $1`, [u.user.id])).rows[0];
+    expect(row.name).toBe('Obrisani korisnik');
+    expect(row.email).not.toContain('brisi@test.hr');
+    expect(row.deleted_at).not.toBeNull();
+    const bk = (await pool.query(`SELECT status FROM bookings WHERE id = $1`, [b.body.id])).rows[0];
+    expect(bk.status).toBe('cancelled');
+    // isti email se može ponovno registrirati
+    expect((await api('post', '/auth/register').send({ email: 'brisi@test.hr', name: 'Opet Ja', password: 'lozinka123' })).status).toBe(201);
+  });
+
+  it('jedini organizator ne može obrisati račun', async () => {
+    const r = await api('post', '/auth/delete-account', org).send({ password: 'lozinka123' });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('LAST_ORGANIZER');
+  });
+});
