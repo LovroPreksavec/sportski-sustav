@@ -102,6 +102,34 @@ Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika 
 
 > `attack.py` je za testiranje nad **vlastitom** instancom: `python3 backend/security/attack.py` (traži pokrenut API na `localhost:4100` s demo podacima).
 
+## Kotizacija (opcionalno)
+Pri stvaranju lige/turnira organizator može uključiti **kotizaciju** (iznos po ekipi, valuta i čemu služi).
+Po defaultu je **isključena** – školska i besplatna natjecanja je ne vide nigdje u sučelju. Klupski i ulični
+turniri njome pokrivaju nagrade, suce ili proslavu.
+
+Kartica *Kotizacija* u ligi pokazuje zbroj (očekivano / prikupljeno / preostaje) i uplate po ekipi
+(plaćeno, djelomično, nije plaćeno) uz bilješku (npr. „gotovina", „prva rata"). Isključivanje kotizacije
+ne briše već evidentirane uplate, a promjena popisa ekipa čuva uplate onih koje ostaju.
+
+## Obavijesti izvan aplikacije
+Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalje i **email**:
+
+| Kada | Tko dobiva |
+|---|---|
+| **Podsjetnik** na utakmicu (zadano 24 h prije) | kapetani obiju ekipa i dodijeljeni sudac |
+| **Termin je određen** / **promjena termina ili dvorane** | kapetani obiju ekipa i sudac |
+| **Praćeni termin se oslobodio** | svi koji su ga pratili |
+
+Podsjetnik se za isti termin šalje samo jednom (tablica `sent_notifications`); pomakne li se termin,
+stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke, mobitel → Profil).
+Šalje se samo na **potvrđene** adrese.
+
+| Varijabla | Zadano | Opis |
+|---|---|---|
+| `REMINDER_HOURS` | 24 | koliko sati prije utakmice ide podsjetnik |
+| `REMINDER_INTERVAL_MIN` | 15 | koliko često radnik provjerava |
+| `REMINDERS` | – | `off` isključuje podsjetnike |
+
 ## Uloge
 | | Organizator | Kapetan | Sudac |
 |---|---|---|---|
