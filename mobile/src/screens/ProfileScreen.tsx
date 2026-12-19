@@ -3,7 +3,8 @@ import { Alert } from 'react-native';
 import { useAuth } from '../auth';
 import { flushQueue, subscribePending } from '../offline';
 import { THEMES, useTheme } from '../theme';
-import { Btn, Card, Chip, H1, Muted, Screen, T, s } from '../ui';
+import { Banner, Btn, Card, Chip, Field, H1, Muted, Screen, T, s } from '../ui';
+import { post } from '../api';
 import { View } from 'react-native';
 import { API_URL } from '../config';
 
@@ -38,6 +39,46 @@ export default function ProfileScreen() {
       </Card>
       <Muted>Poslužitelj: {API_URL}</Muted>
       <Btn kind="danger" title="Odjava" onPress={logout} />
+      <DeleteAccountCard />
     </Screen>
+  );
+}
+
+/** Brisanje računa: lozinka -> mail s poveznicom -> potvrda u pregledniku. Nakon brisanja aplikacija sama odjavljuje (401). */
+function DeleteAccountCard() {
+  const { p } = useTheme();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sentTo, setSentTo] = useState('');
+
+  async function submit() {
+    setBusy(true); setError('');
+    try { setSentTo((await post<{ email: string }>('/auth/delete-account', { password })).email); setPassword(''); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Card style={{ marginTop: 24, borderColor: p.danger }}>
+      <T bold style={{ color: p.danger }}>Brisanje računa</T>
+      {sentTo ? (
+        <Banner kind="info" icon="mail">Poslali smo mail na {sentTo}. Otvori poveznicu (vrijedi 1 sat) i potvrdi brisanje.</Banner>
+      ) : !open ? (
+        <>
+          <Muted>Trajno briše račun: ime i email se uklanjaju, a buduće rezervacije otkazuju. Brisanje potvrđuješ poveznicom iz maila.</Muted>
+          <Btn kind="danger" title="Obriši račun…" onPress={() => setOpen(true)} />
+        </>
+      ) : (
+        <>
+          <Muted>Upiši lozinku, zatim ti šaljemo mail s poveznicom za konačno brisanje.</Muted>
+          <Field label="Lozinka" password value={password} onChangeText={setPassword} autoComplete="password" onSubmitEditing={submit} />
+          {!!error && <Banner kind="error">{error}</Banner>}
+          <Btn kind="danger" title="Pošalji mail za potvrdu" onPress={submit} busy={busy} disabled={!password} />
+          <Btn kind="ghost" title="Odustani" onPress={() => { setOpen(false); setError(''); setPassword(''); }} />
+        </>
+      )}
+    </Card>
   );
 }
