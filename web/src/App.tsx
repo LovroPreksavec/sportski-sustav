@@ -13,11 +13,13 @@ import Equipment from './pages/Equipment';
 import Users from './pages/Users';
 import Settings from './pages/Settings';
 import VerifyEmail from './pages/VerifyEmail';
+import DeleteAccount from './pages/DeleteAccount';
 
 export default function App() {
   const { user, loading } = useAuth();
   const { pathname } = useLocation();
-  if (pathname === '/potvrda-emaila') return <VerifyEmail />;   // poveznica iz maila, radi i bez prijave
+  if (pathname === '/potvrda-emaila') return <VerifyEmail />;   // poveznice iz maila, rade i bez prijave
+  if (pathname === '/brisanje-racuna') return <DeleteAccount />;
   if (loading) return <Loading />;
   if (!user) return <Login />;
   const org = user.role === 'organizer';

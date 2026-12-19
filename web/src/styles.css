@@ -176,3 +176,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pw-toggle:hover { color: var(--text); filter: none; }
 .verify-box { text-align: center; display: grid; gap: .75rem; justify-items: center; }
 .verify-box .icon { color: var(--accent); }
+
+/* ===== Brisanje računa ===== */
+button.danger-solid { background: var(--danger); color: #fff; border-color: transparent; }
+.danger-zone { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+.danger-zone h2 { color: var(--danger); }
