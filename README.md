@@ -74,6 +74,15 @@ Otvaranje poveznice potvrđuje adresu i odmah prijavljuje korisnika na webu.
 
 Korisnici stvoreni prije ove značajke (i demo korisnici iz `seed`) smatraju se potvrđenima.
 
+## Brisanje računa
+Web → Postavke (ili Profil na mobitelu) → *Obriši račun*: upiše se lozinka, stiže mail s poveznicom `…/brisanje-racuna?token=…`
+(vrijedi 1 h), a brisanje se potvrđuje klikom na toj stranici. Zatim stiže mail „Račun je obrisan".
+Račun se **anonimizira** (ime, email, lozinka, push token se brišu), buduće osobne rezervacije se otkazuju, a
+odigrane utakmice i prijave štete ostaju bez imena. Postojeće sesije odmah prestaju vrijediti. Jedini organizator
+ne može obrisati račun dok ulogu ne dodijeli nekom drugom.
+
+> Mailovi se šalju u pozadini – spor ili nedostupan SMTP ne usporava registraciju; neuspjeli mail završi u logu s poveznicom.
+
 ## Uloge
 | | Organizator | Kapetan | Sudac |
 |---|---|---|---|
