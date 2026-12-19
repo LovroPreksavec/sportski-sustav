@@ -60,6 +60,20 @@ journalctl --user -u terenliga-expo -o cat | grep 'Expo Go:' | tail -1   # adres
 ```
 > Domena se mijenja svaki put kad se tunel ponovno pokrene (to je privremeno rješenje za testiranje).
 
+## Registracija i potvrda emaila
+Registracija je moguća na webu i na mobitelu (ime, email, lozinka + ponovljena lozinka). Nakon registracije
+poslužitelj šalje mail s jednokratnom poveznicom `…/potvrda-emaila?token=…` (vrijedi 24 h; u bazi se čuva samo hash tokena).
+Dok email nije potvrđen, prijava vraća `403 EMAIL_NOT_VERIFIED`, a aplikacija nudi ponovno slanje poveznice.
+Otvaranje poveznice potvrđuje adresu i odmah prijavljuje korisnika na webu.
+
+| Varijabla | Opis |
+|---|---|
+| `SMTP_URL` | npr. `smtps://korisnik:lozinka@smtp.gmail.com:465`. **Prazno = mail se ne šalje, poveznica se ispiše u log poslužitelja.** |
+| `MAIL_FROM` | pošiljatelj, npr. `TerenLiga <no-reply@domena.hr>` |
+| `APP_URL` / `APP_URL_FILE` | javna adresa weba za poveznicu u mailu (ili datoteka s adresom – za promjenjivu domenu tunela). Namjerno se **ne** uzima iz `Host` zaglavlja zahtjeva. |
+
+Korisnici stvoreni prije ove značajke (i demo korisnici iz `seed`) smatraju se potvrđenima.
+
 ## Uloge
 | | Organizator | Kapetan | Sudac |
 |---|---|---|---|
