@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import type { RequestHandler } from 'express';
 import { config } from '../config.js';
 import { HttpError } from './errors.js';
+import { pool } from '../db.js';
 
 export type Role = 'organizer' | 'captain' | 'referee';
 export interface AuthUser { id: string; role: Role; }
@@ -13,17 +14,26 @@ declare module 'express-serve-static-core' {
 export const signToken = (u: AuthUser) =>
   jwt.sign(u, config.jwtSecret, { expiresIn: '30d' });
 
-/** Provjerava JWT iz zaglavlja Authorization: Bearer <token>. */
+/**
+ * Provjerava JWT iz zaglavlja Authorization: Bearer <token>, a zatim i bazu:
+ * obrisan račun odmah gubi pristup, a promjena uloge vrijedi bez ponovne prijave.
+ */
 export const requireAuth: RequestHandler = (req, _res, next) => {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return next(new HttpError(401, 'Potrebna je prijava.'));
+  let p: AuthUser;
   try {
-    const p = jwt.verify(header.slice(7), config.jwtSecret) as AuthUser;
-    req.user = { id: p.id, role: p.role };
-    next();
+    p = jwt.verify(header.slice(7), config.jwtSecret) as AuthUser;
   } catch {
-    next(new HttpError(401, 'Sesija je istekla, prijavite se ponovno.'));
+    return next(new HttpError(401, 'Sesija je istekla, prijavite se ponovno.'));
   }
+  pool.query<{ role: Role }>('SELECT role FROM users WHERE id = $1 AND deleted_at IS NULL', [p.id])
+    .then(({ rows }) => {
+      if (!rows[0]) return next(new HttpError(401, 'Račun više ne postoji.'));
+      req.user = { id: p.id, role: rows[0].role };
+      next();
+    })
+    .catch(next);
 };
 
 /** Role-based pristup: organizator uvijek prolazi. */
