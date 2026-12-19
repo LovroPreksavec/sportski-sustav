@@ -2,7 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { API_URL } from './config';
 
 export type Role = 'organizer' | 'captain' | 'referee';
-export interface User { id: string; email: string; name: string; role: Role }
+export interface User { id: string; email: string; name: string; role: Role; notify_email?: boolean }
 
 const TOKEN_KEY = 'auth_token';
 let token: string | null = null;
@@ -42,6 +42,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 }
 export const get = <T,>(p: string) => api<T>('GET', p);
 export const post = <T,>(p: string, b?: unknown) => api<T>('POST', p, b ?? {});
+export const patch = <T,>(p: string, b?: unknown) => api<T>('PATCH', p, b ?? {});
 export const del = (p: string) => api<void>('DELETE', p);
 
 export interface Match {

@@ -4,7 +4,8 @@ import { useAuth } from '../auth';
 import { flushQueue, subscribePending } from '../offline';
 import { THEMES, useTheme } from '../theme';
 import { Banner, Btn, Card, Chip, Field, H1, Muted, Screen, T, s } from '../ui';
-import { post } from '../api';
+import { patch, post, type User } from '../api';
+import { Switch } from 'react-native';
 import { View } from 'react-native';
 import { API_URL } from '../config';
 
@@ -38,9 +39,36 @@ export default function ProfileScreen() {
         <Btn kind="ghost" title="Sinkroniziraj sada" onPress={sync} busy={busy} disabled={!pending} />
       </Card>
       <Muted>Poslužitelj: {API_URL}</Muted>
+      <NotificationsCard />
       <Btn kind="danger" title="Odjava" onPress={logout} />
       <DeleteAccountCard />
     </Screen>
+  );
+}
+
+/** Email obavijesti: podsjetnik na utakmicu i promjena termina/dvorane. */
+function NotificationsCard() {
+  const { user, setCurrentUser } = useAuth();
+  const { p } = useTheme();
+  const [busy, setBusy] = useState(false);
+  const on = user?.notify_email !== false;
+
+  async function toggle(next: boolean) {
+    setBusy(true);
+    try { setCurrentUser(await patch<User>('/auth/me/preferences', { notifyEmail: next })); }
+    catch (e) { Alert.alert('Greška', (e as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <Card>
+      <T bold>Obavijesti</T>
+      <Muted>Podsjetnik prije utakmice i promjena termina ili dvorane. Email stiže i kad nisi u aplikaciji.</Muted>
+      <View style={[s.row, { justifyContent: 'space-between' }]}>
+        <T style={{ flexShrink: 1 }}>Email obavijesti</T>
+        <Switch value={on} onValueChange={toggle} disabled={busy} trackColor={{ true: p.accent }} />
+      </View>
+    </Card>
   );
 }
 

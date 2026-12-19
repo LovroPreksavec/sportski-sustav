@@ -7,6 +7,8 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   /** Registracija ne prijavljuje: prvo treba potvrditi email (poveznica iz maila). */
   register: (email: string, name: string, password: string) => Promise<{ email: string }>;
+  /** Osvježi prijavljenog korisnika (npr. nakon promjene postavki). */
+  setCurrentUser: (u: User) => void;
   logout: () => Promise<void>;
 }
 const Ctx = createContext<AuthState>(null!);
@@ -41,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await setToken(r.token); setUser(r.user);
       },
       register: (email, name, password) => post('/auth/register', { email, name, password }),
+      setCurrentUser: setUser,
     }}>{children}</Ctx.Provider>
   );
 }
