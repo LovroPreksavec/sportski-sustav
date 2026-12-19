@@ -102,7 +102,7 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
   const matches = (await c.query<{ id: string; home_team_id: string; away_team_id: string }>(
     `SELECT id, home_team_id, away_team_id FROM matches
       WHERE league_id = $1 AND starts_at IS NULL AND status = 'scheduled' ORDER BY round, id`, [leagueId])).rows;
-  if (!matches.length) return { scheduled: 0, unscheduled: 0 };
+  if (!matches.length) return { scheduled: 0, unscheduled: 0, matchIds: [] as string[] };
 
   const venueBusy = new Map<string, Busy[]>();
   const teamBusy = new Map<string, Busy[]>();
@@ -139,6 +139,7 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
 
   let scheduled = 0;
   let sp = 0;
+  const matchIds: string[] = [];
   for (const m of matches) {
     let placed = false;
     for (const slot of slots) {
@@ -154,7 +155,7 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
           await c.query(`RELEASE SAVEPOINT ${name}`);
           (venueBusy.get(venueId) ?? venueBusy.set(venueId, []).get(venueId)!).push({ start: s, end: e });
           for (const t of [m.home_team_id, m.away_team_id]) (teamBusy.get(t) ?? teamBusy.set(t, []).get(t)!).push({ start: s, end: e });
-          scheduled++; placed = true;
+          scheduled++; placed = true; matchIds.push(m.id);
           break;
         } catch (err) {
           await c.query(`ROLLBACK TO SAVEPOINT ${name}`);
@@ -164,5 +165,5 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
       if (placed) break;
     }
   }
-  return { scheduled, unscheduled: matches.length - scheduled };
+  return { scheduled, unscheduled: matches.length - scheduled, matchIds };
 }

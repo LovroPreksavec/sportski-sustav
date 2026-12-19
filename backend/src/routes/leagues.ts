@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from '../lib/auth.js';
 import { roundRobin } from '../lib/fixtures.js';
 import { computeStandings } from '../lib/standings.js';
 import { autoSchedule, findConflicts, scheduleMatch } from '../lib/scheduling.js';
+import { matchDetails, notifyMatchScheduled } from '../lib/notify.js';
 
 export const teams = Router();
 teams.use(requireAuth);
@@ -164,7 +165,9 @@ leagues.post('/:id/autoschedule', requireRole('organizer'), wrap(async (req, res
     maxDays: z.number().int().min(1).max(365).default(120),
   }).parse(req.body);
   const result = await tx((c) => autoSchedule(c, String(req.params.id), { ...b, actorId: req.user!.id }));
-  res.json(result);
+  res.json({ scheduled: result.scheduled, unscheduled: result.unscheduled });
+  // Javi sudionicima da je termin određen (nakon odgovora; greška ne smije srušiti raspoređivanje).
+  for (const id of result.matchIds) notifyMatchScheduled(id, null).catch((e) => console.warn('Obavijest:', e));
 }));
 
 leagues.get('/:id/matches', wrap(async (req, res) => {
@@ -274,12 +277,16 @@ matches.put('/:id/schedule', requireRole('organizer'), wrap(async (req, res) => 
   const b = z.object({
     venueId: z.string().uuid(), startsAt: z.string().datetime(), endsAt: z.string().datetime(), refereeId: z.string().uuid().nullish(),
   }).parse(req.body);
+  const before = await matchDetails(String(req.params.id));
   await tx((c) => scheduleMatch(c, {
     matchId: String(req.params.id), venueId: b.venueId, startsAt: new Date(b.startsAt), endsAt: new Date(b.endsAt),
     refereeId: b.refereeId, actorId: req.user!.id,
   }));
   const { rows } = await pool.query(`${matchSelect} WHERE m.id = $1`, [req.params.id]);
   res.json(rows[0]);
+  // Promjena termina/terena -> email (stiže i izvan aplikacije) + push.
+  const prev = before?.startsAt ? { startsAt: before.startsAt, venueName: before.venueName } : null;
+  notifyMatchScheduled(String(req.params.id), prev).catch((e) => console.warn('Obavijest:', e));
 }));
 
 matches.put('/:id/referee', requireRole('organizer'), wrap(async (req, res) => {

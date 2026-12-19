@@ -4,6 +4,7 @@ import { createApp } from '../src/app.js';
 import { migrate } from '../src/migrate.js';
 import { pool } from '../src/db.js';
 import { outbox } from '../src/lib/mail.js';
+import { sendDueReminders } from '../src/lib/reminders.js';
 
 const app = createApp();
 const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?: string) => {
@@ -11,7 +12,7 @@ const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?
   return token ? r.set('Authorization', `Bearer ${token}`) : r;
 };
 
-let org = '', cap1 = '', cap2 = '', ref = '', refId = '';
+let org = '', cap1 = '', cap2 = '', ref = '', refId = '', cap1Id = '';
 let venueId = '', qr = '';
 const future = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
@@ -38,7 +39,8 @@ beforeAll(async () => {
   const o = await register('org@test.hr', 'Organizator');
   expect(o.user.role).toBe('organizer'); // prvi korisnik
   org = o.token;
-  cap1 = (await register('k1@test.hr', 'Kapetan Jedan')).token;
+  const r1 = await register('k1@test.hr', 'Kapetan Jedan');
+  cap1 = r1.token; cap1Id = r1.user.id;
   cap2 = (await register('k2@test.hr', 'Kapetan Dva')).token;
   const r = await register('sudac@test.hr', 'Sudac Marko');
   ref = r.token; refId = r.user.id;
@@ -351,5 +353,68 @@ describe('kotizacija (opcionalna)', () => {
     const l = (await api('post', '/leagues', org).send({ name: 'Liga ovlasti', feeEnabled: true, feeAmount: 10 })).body;
     expect((await api('get', `/leagues/${l.id}/fees`, cap1)).status).toBe(403);
     expect((await api('put', `/leagues/${l.id}/fee`, cap1).send({ feeEnabled: false })).status).toBe(403);
+  });
+});
+
+describe('obavijesti izvan aplikacije (email)', () => {
+  /** Mailovi za jednog primatelja, vezani uz konkretnu utakmicu (po nazivu ekipe) i vrstu. */
+  const mailsTo = (email: string, subjectPart: string, marker: string) =>
+    outbox.filter((m) => m.to === email && m.subject.includes(subjectPart) && (m.subject + m.text).includes(marker));
+
+  it('podsjetnik prije utakmice ide kapetanima i sucu, i to samo jednom', async () => {
+    // Liga s jednom utakmicom: kapetan ekipe je k1@test.hr
+    const t1 = (await api('post', '/teams', org).send({ name: 'Podsjetnik A', captainId: cap1Id })).body.id;
+    const t2 = (await api('post', '/teams', org).send({ name: 'Podsjetnik B' })).body.id;
+    const lg = (await api('post', '/leagues', org).send({ name: 'Liga podsjetnika' })).body.id;
+    await api('put', `/leagues/${lg}/teams`, org).send({ teamIds: [t1, t2] });
+    expect((await api('post', `/leagues/${lg}/generate`, org)).status).toBe(201);
+    const match = (await api('get', `/leagues/${lg}/matches`, org)).body[0];
+
+    const v = (await api('post', '/venues', org).send({ name: 'Dvorana Podsjetnik', kind: 'dvorana' })).body;
+    // termin za 3 h -> ulazi u prozor podsjetnika (24 h)
+    expect((await api('put', `/matches/${match.id}/schedule`, org)
+      .send({ venueId: v.id, startsAt: future(3), endsAt: future(4), refereeId: refId })).status).toBe(200);
+
+    const before = outbox.length;
+    const sent = await sendDueReminders(24);
+    expect(sent).toBeGreaterThan(0);
+    expect(mailsTo('k1@test.hr', 'Podsjetnik:', 'Podsjetnik A').length).toBe(1);
+    expect(mailsTo('sudac@test.hr', 'Podsjetnik:', 'Podsjetnik A').length).toBe(1);
+    expect(outbox.length).toBeGreaterThan(before);
+
+    // ponovni prolaz ne šalje isti podsjetnik dvaput
+    expect(await sendDueReminders(24)).toBe(0);
+    expect(mailsTo('k1@test.hr', 'Podsjetnik:', 'Podsjetnik A').length).toBe(1);
+  });
+
+  it('promjena termina/dvorane javlja se mailom, a isključenje obavijesti se poštuje', async () => {
+    const t1 = (await api('post', '/teams', org).send({ name: 'Promjena A', captainId: cap1Id })).body.id;
+    const t2 = (await api('post', '/teams', org).send({ name: 'Promjena B' })).body.id;
+    const lg = (await api('post', '/leagues', org).send({ name: 'Liga promjena' })).body.id;
+    await api('put', `/leagues/${lg}/teams`, org).send({ teamIds: [t1, t2] });
+    await api('post', `/leagues/${lg}/generate`, org);
+    const match = (await api('get', `/leagues/${lg}/matches`, org)).body[0];
+    const v1 = (await api('post', '/venues', org).send({ name: 'Dvorana Prva', kind: 'dvorana' })).body;
+    const v2 = (await api('post', '/venues', org).send({ name: 'Dvorana Druga', kind: 'dvorana' })).body;
+
+    // prvi put: "Termin je određen"
+    await api('put', `/matches/${match.id}/schedule`, org).send({ venueId: v1.id, startsAt: future(100), endsAt: future(101) });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(mailsTo('k1@test.hr', 'Termin je određen', 'Promjena A').length).toBe(1);
+
+    // premještanje u drugu dvoranu -> "Promjena"
+    await api('put', `/matches/${match.id}/schedule`, org).send({ venueId: v2.id, startsAt: future(102), endsAt: future(103) });
+    await new Promise((r) => setTimeout(r, 120));
+    const changed = mailsTo('k1@test.hr', 'Promjena (', 'Promjena A');
+    expect(changed.length).toBe(1);
+    expect(changed[0].text).toContain('Dvorana Druga');
+    expect(changed[0].text).toContain('Prije:');
+
+    // korisnik isključi email obavijesti -> više ne dobiva
+    expect((await api('patch', '/auth/me/preferences', cap1).send({ notifyEmail: false })).status).toBe(200);
+    await api('put', `/matches/${match.id}/schedule`, org).send({ venueId: v1.id, startsAt: future(104), endsAt: future(105) });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(mailsTo('k1@test.hr', 'Promjena (', 'Promjena A').length).toBe(1);   // i dalje samo prva
+    expect((await api('patch', '/auth/me/preferences', cap1).send({ notifyEmail: true })).status).toBe(200);
   });
 });

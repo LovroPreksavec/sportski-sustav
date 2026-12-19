@@ -23,5 +23,9 @@ export const config = {
   /** Javna adresa web aplikacije (za poveznice u mailu). Ili APP_URL_FILE: datoteka s adresom (npr. promjenjiva domena tunela). */
   appUrl: process.env.APP_URL || '',
   appUrlFile: process.env.APP_URL_FILE || '',
+  /** Podsjetnik na utakmicu: koliko sati unaprijed i koliko često se provjerava. REMINDERS=off isključuje. */
+  remindersEnabled: (process.env.REMINDERS ?? '').toLowerCase() !== 'off',
+  reminderHours: Number(process.env.REMINDER_HOURS ?? 24),
+  reminderIntervalMin: Number(process.env.REMINDER_INTERVAL_MIN ?? 15),
   isProd,
 };

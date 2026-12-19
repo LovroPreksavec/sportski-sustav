@@ -76,6 +76,80 @@ export function accountDeletedMail(to: string, name: string): Mail {
   };
 }
 
+/** Datum i vrijeme u hrvatskom formatu i zoni (mailovi se čitaju izvan aplikacije). */
+export function fmtWhen(d: Date | string | null, tz = 'Europe/Zagreb'): string {
+  if (!d) return 'termin nije određen';
+  return new Intl.DateTimeFormat('hr-HR', {
+    timeZone: tz, weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(d));
+}
+
+export interface MatchInfo {
+  leagueName: string; homeName: string; awayName: string; venueName: string | null; startsAt: string | Date | null;
+}
+
+const matchLines = (m: MatchInfo) =>
+  `${m.homeName} – ${m.awayName}\n${m.leagueName}\nKada: ${fmtWhen(m.startsAt)}\nGdje: ${m.venueName ?? 'teren nije određen'}`;
+
+const matchHtml = (m: MatchInfo) => `  <p style="font-size:17px;font-weight:700;margin:0 0 4px">${esc(m.homeName)} – ${esc(m.awayName)}</p>
+  <p style="margin:0 0 12px;color:#5b6678">${esc(m.leagueName)}</p>
+  <table style="font-size:15px"><tr><td style="padding:2px 12px 2px 0;color:#5b6678">Kada</td><td><strong>${esc(fmtWhen(m.startsAt))}</strong></td></tr>
+  <tr><td style="padding:2px 12px 2px 0;color:#5b6678">Gdje</td><td><strong>${esc(m.venueName ?? 'teren nije određen')}</strong></td></tr></table>`;
+
+/** Podsjetnik uoči utakmice. */
+export function matchReminderMail(to: string, name: string, m: MatchInfo, hours: number): Mail {
+  return {
+    to,
+    subject: `Podsjetnik: ${m.homeName} – ${m.awayName} (${fmtWhen(m.startsAt)})`,
+    text: `Bok ${name},\n\npodsjećamo te na nadolazeću utakmicu za manje od ${hours} h:\n\n${matchLines(m)}\n\nVidimo se!`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>podsjećamo te na nadolazeću utakmicu (za manje od ${hours} h):</p>
+${matchHtml(m)}`),
+  };
+}
+
+/** Promjena termina ili dvorane/terena. */
+export function matchChangedMail(to: string, name: string, m: MatchInfo, prev: { startsAt: string | Date | null; venueName: string | null }): Mail {
+  const timeChanged = String(prev.startsAt ?? '') !== String(m.startsAt ?? '');
+  const venueChanged = (prev.venueName ?? '') !== (m.venueName ?? '');
+  const what = timeChanged && venueChanged ? 'termin i teren' : venueChanged ? 'teren' : 'termin';
+  const prevText = `Prije: ${fmtWhen(prev.startsAt)} · ${prev.venueName ?? 'bez terena'}`;
+  return {
+    to,
+    subject: `Promjena (${what}): ${m.homeName} – ${m.awayName}`,
+    text: `Bok ${name},\n\npromijenjen je ${what} za tvoju utakmicu:\n\n${matchLines(m)}\n\n${prevText}`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>promijenjen je <strong>${esc(what)}</strong> za tvoju utakmicu:</p>
+${matchHtml(m)}
+  <p style="font-size:13px;color:#5b6678;margin-top:12px">${esc(prevText)}</p>`),
+  };
+}
+
+/** Termin utakmice je prvi put određen. */
+export function matchScheduledMail(to: string, name: string, m: MatchInfo): Mail {
+  return {
+    to,
+    subject: `Termin je određen: ${m.homeName} – ${m.awayName}`,
+    text: `Bok ${name},\n\nodređen je termin za tvoju utakmicu:\n\n${matchLines(m)}`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>određen je termin za tvoju utakmicu:</p>
+${matchHtml(m)}`),
+  };
+}
+
+/** Praćeni termin se oslobodio. */
+export function slotFreeMail(to: string, name: string, venueName: string, when: string): Mail {
+  return {
+    to,
+    subject: `Termin je slobodan: ${venueName}`,
+    text: `Bok ${name},\n\noslobodio se termin koji pratiš:\n${venueName}, ${when}\n\nRezerviraj ga u aplikaciji prije drugih.`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>oslobodio se termin koji pratiš:</p>
+  <p style="font-size:17px;font-weight:700">${esc(venueName)}<br><span style="font-weight:400;font-size:15px">${esc(when)}</span></p>
+  <p style="font-size:13px;color:#5b6678">Rezerviraj ga u aplikaciji prije drugih.</p>`),
+  };
+}
+
 export function verificationMail(to: string, name: string, link: string): Mail {
   return {
     to,

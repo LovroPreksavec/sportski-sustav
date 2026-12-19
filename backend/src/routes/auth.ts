@@ -84,8 +84,18 @@ auth.post('/resend-verification', resendLimiter, wrap(async (req, res) => {
 }));
 
 auth.get('/me', requireAuth, wrap(async (req, res) => {
-  const { rows } = await pool.query('SELECT id, email, name, role FROM users WHERE id = $1 AND deleted_at IS NULL', [req.user!.id]);
+  const { rows } = await pool.query('SELECT id, email, name, role, notify_email FROM users WHERE id = $1 AND deleted_at IS NULL', [req.user!.id]);
   if (!rows[0]) throw new HttpError(401, 'Korisnik više ne postoji.');
+  res.json(rows[0]);
+}));
+
+/** Uključivanje/isključivanje email obavijesti (podsjetnici, promjene termina). */
+auth.patch('/me/preferences', requireAuth, wrap(async (req, res) => {
+  const { notifyEmail } = z.object({ notifyEmail: z.boolean() }).parse(req.body);
+  const { rows } = await pool.query(
+    'UPDATE users SET notify_email = $2 WHERE id = $1 AND deleted_at IS NULL RETURNING id, email, name, role, notify_email',
+    [req.user!.id, notifyEmail]);
+  if (!rows[0]) throw new HttpError(401, 'Račun više ne postoji.');
   res.json(rows[0]);
 }));
 
