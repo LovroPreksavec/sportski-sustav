@@ -49,10 +49,13 @@ Na testnom serveru sve vrti `systemd --user` (s uključenim *linger*, pa radi i 
 | `terenliga-db` | privatni PostgreSQL klaster (`~/.local/share/terenliga`, samo unix socket, port 5433) |
 | `terenliga-api` | `node dist/index.js`, env u `~/.config/terenliga/api.env` |
 | `terenliga-tunnel` | Cloudflare quick tunnel → privremena `https://….trycloudflare.com` domena |
+| `terenliga-expo` | Expo/Metro dev server za mobitel (port 8190); pri startu sam čita adrese tunela i postavlja `EXPO_PUBLIC_API_URL` |
+| `terenliga-expo-tunnel` | Cloudflare quick tunnel za Metro → u Expo Go upiši `exps://….trycloudflare.com` |
 
 ```bash
 systemctl --user status terenliga-api                      # stanje
 journalctl --user -u terenliga-tunnel | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1   # trenutna domena
+journalctl --user -u terenliga-expo -o cat | grep 'Expo Go:' | tail -1   # adresa za Expo Go
 # nova verzija: (cd web && npm run build) && (cd backend && npm run build) && systemctl --user restart terenliga-api
 ```
 > Domena se mijenja svaki put kad se tunel ponovno pokrene (to je privremeno rješenje za testiranje).
