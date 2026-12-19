@@ -83,6 +83,25 @@ ne može obrisati račun dok ulogu ne dodijeli nekom drugom.
 
 > Mailovi se šalju u pozadini – spor ili nedostupan SMTP ne usporava registraciju; neuspjeli mail završi u logu s poveznicom.
 
+## Sigurnost
+Provjereno (pregled koda + skripta `backend/security/attack.py` koja aktivno napada lokalnu instancu):
+
+| Vektor | Stanje |
+|---|---|
+| **SQL injection** | Otporno – svi upiti parametrizirani (`$1,$2…`), ulaz validiran `zod`-om; ni jedan payload ni timing (`pg_sleep`) nije prošao. |
+| **Brute-force (prijava)** | Rate limit 50/15 min po IP-u (`429`); ponovno slanje potvrde 5/15 min. Kroz tunel se ne da zaobići preko `X-Forwarded-For` (cloudflared postavlja pravu IP). |
+| **Krivotvoreni JWT** | Odbijeno – potpis se provjerava, `alg=none` i izmijenjeni payload ne prolaze (fiksiran `HS256`). |
+| **Ovlasti / IDOR** | Kapetan/sudac ne mogu radnje organizatora; tuđu rezervaciju ne mogu otkazati; obrisan račun i promjena uloge vrijede odmah (provjera u bazi). |
+| **DoS – tijelo zahtjeva** | Ograničeno na 200 kB (`413`). |
+
+Popravljeno u sklopu pregleda:
+- **API se veže na `127.0.0.1`** u produkciji (`HOST`), pa nije izravno izložen na internetu – promet ide samo kroz Cloudflare tunel (HTTPS + zaštita od DDoS-a). Prije je port 4100 bio dostupan na javnom IP-u preko običnog HTTP-a.
+- Preveliko tijelo vraća `413` (prije `500`); JWT fiksiran na `HS256`.
+
+Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika iza istog NAT-a (škola) dijeli kvotu, pa za javni pristup razmisli o rate limitu na razini Cloudflarea; registracija/prijava razlikuju postojeći od nepostojećeg emaila (otkrivanje postojanja računa) što je svjestan kompromis radi korisničkog iskustva.
+
+> `attack.py` je za testiranje nad **vlastitom** instancom: `python3 backend/security/attack.py` (traži pokrenut API na `localhost:4100` s demo podacima).
+
 ## Uloge
 | | Organizator | Kapetan | Sudac |
 |---|---|---|---|

@@ -12,7 +12,7 @@ declare module 'express-serve-static-core' {
 }
 
 export const signToken = (u: AuthUser) =>
-  jwt.sign(u, config.jwtSecret, { expiresIn: '30d' });
+  jwt.sign(u, config.jwtSecret, { expiresIn: '30d', algorithm: 'HS256' });
 
 /**
  * Provjerava JWT iz zaglavlja Authorization: Bearer <token>, a zatim i bazu:
@@ -23,7 +23,7 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   if (!header?.startsWith('Bearer ')) return next(new HttpError(401, 'Potrebna je prijava.'));
   let p: AuthUser;
   try {
-    p = jwt.verify(header.slice(7), config.jwtSecret) as AuthUser;
+    p = jwt.verify(header.slice(7), config.jwtSecret, { algorithms: ['HS256'] }) as AuthUser;
   } catch {
     return next(new HttpError(401, 'Sesija je istekla, prijavite se ponovno.'));
   }
