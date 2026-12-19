@@ -174,3 +174,5 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pw-toggle { position: absolute; right: .3rem; top: 50%; transform: translateY(-50%); background: none; border: none;
   padding: .35rem; color: var(--muted); display: grid; place-items: center; border-radius: 8px; }
 .pw-toggle:hover { color: var(--text); filter: none; }
+.verify-box { text-align: center; display: grid; gap: .75rem; justify-items: center; }
+.verify-box .icon { color: var(--accent); }

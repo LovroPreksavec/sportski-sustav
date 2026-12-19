@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
 import Layout from './components/Layout';
 import { Loading } from './components/ui';
@@ -12,9 +12,12 @@ import Venues from './pages/Venues';
 import Equipment from './pages/Equipment';
 import Users from './pages/Users';
 import Settings from './pages/Settings';
+import VerifyEmail from './pages/VerifyEmail';
 
 export default function App() {
   const { user, loading } = useAuth();
+  const { pathname } = useLocation();
+  if (pathname === '/potvrda-emaila') return <VerifyEmail />;   // poveznica iz maila, radi i bez prijave
   if (loading) return <Loading />;
   if (!user) return <Login />;
   const org = user.role === 'organizer';

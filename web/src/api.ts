@@ -14,8 +14,8 @@ export const setToken = (t: string | null) => {
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
 
 export class ApiError extends Error {
-  status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  status: number; code?: string;
+  constructor(status: number, message: string, code?: string) { super(message); this.status = status; this.code = code; }
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
@@ -28,7 +28,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) onUnauthorized();
-    throw new ApiError(res.status, data.error ?? 'Došlo je do greške.');
+    throw new ApiError(res.status, data.error ?? 'Došlo je do greške.', data.code);
   }
   return data as T;
 }
