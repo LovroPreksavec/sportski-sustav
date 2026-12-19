@@ -36,6 +36,14 @@ teams.delete('/:id', requireRole('organizer'), wrap(async (req, res) => {
 export const leagues = Router();
 leagues.use(requireAuth);
 
+/** Postavke kotizacije. Kotizacija je opcionalna – bez nje se liga ponaša kao i dosad. */
+const feeSettings = z.object({
+  feeEnabled: z.boolean().default(false),
+  feeAmount: z.number().min(0).max(1_000_000).default(0),
+  feeCurrency: z.string().min(1).max(8).default('EUR'),
+  feeNote: z.string().max(300).nullish(),
+});
+
 const matchSelect = `
   SELECT m.id, m.league_id, m.round, m.home_team_id, h.name AS home_name, m.away_team_id, a.name AS away_name,
          m.venue_id, v.name AS venue_name, v.active AS venue_active, m.referee_id, r.name AS referee_name,
@@ -62,10 +70,13 @@ leagues.post('/', requireRole('organizer'), wrap(async (req, res) => {
     pointsDraw: z.number().int().min(0).max(10).default(1),
     pointsLoss: z.number().int().min(0).max(10).default(0),
     rounds: z.union([z.literal(1), z.literal(2)]).default(1),
-  }).parse(req.body);
+  }).merge(feeSettings).parse(req.body);
   const { rows } = await pool.query(
-    `INSERT INTO leagues(name, sport, points_win, points_draw, points_loss, rounds) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-    [b.name, b.sport, b.pointsWin, b.pointsDraw, b.pointsLoss, b.rounds]);
+    `INSERT INTO leagues(name, sport, points_win, points_draw, points_loss, rounds,
+                         fee_enabled, fee_amount, fee_currency, fee_note)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+    [b.name, b.sport, b.pointsWin, b.pointsDraw, b.pointsLoss, b.rounds,
+     b.feeEnabled, b.feeEnabled ? b.feeAmount : 0, b.feeCurrency, b.feeNote ?? null]);
   res.status(201).json(rows[0]);
 }));
 
@@ -101,8 +112,11 @@ leagues.put('/:id/teams', requireRole('organizer'), wrap(async (req, res) => {
   await tx(async (c) => {
     const started = await c.query(`SELECT 1 FROM matches WHERE league_id = $1 LIMIT 1`, [req.params.id]);
     if (started.rowCount) throw new HttpError(409, 'Raspored je već generiran. Obrišite utakmice prije promjene ekipa.');
-    await c.query('DELETE FROM league_teams WHERE league_id = $1', [req.params.id]);
-    for (const id of teamIds) await c.query('INSERT INTO league_teams(league_id, team_id) VALUES ($1,$2)', [req.params.id, id]);
+    // Briše samo maknute ekipe, pa evidentirane kotizacije onih koje ostaju ne nestaju.
+    await c.query('DELETE FROM league_teams WHERE league_id = $1 AND team_id <> ALL($2::uuid[])', [req.params.id, teamIds]);
+    for (const id of teamIds) {
+      await c.query('INSERT INTO league_teams(league_id, team_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.params.id, id]);
+    }
   });
   res.status(204).end();
 }));
@@ -180,6 +194,53 @@ leagues.get('/:id/issues', wrap(async (req, res) => {
     match: m,
     issue: m.starts_at === null ? 'unscheduled' : m.venue_active === false ? 'venue_inactive' : 'overdue',
   })));
+}));
+
+// --- Kotizacija (opcionalno) ---
+
+/** Uključivanje/isključivanje i iznos kotizacije. Isključivanje čuva već evidentirane uplate. */
+leagues.put('/:id/fee', requireRole('organizer'), wrap(async (req, res) => {
+  const b = feeSettings.parse(req.body);
+  const { rows } = await pool.query(
+    `UPDATE leagues SET fee_enabled = $2, fee_amount = $3, fee_currency = $4, fee_note = $5
+      WHERE id = $1 RETURNING *`,
+    [req.params.id, b.feeEnabled, b.feeAmount, b.feeCurrency, b.feeNote ?? null]);
+  if (!rows[0]) throw new HttpError(404, 'Liga ne postoji.');
+  res.json(rows[0]);
+}));
+
+/** Pregled uplata po ekipama + zbroj. Vidi ga organizator. */
+leagues.get('/:id/fees', requireRole('organizer'), wrap(async (req, res) => {
+  const l = (await pool.query(
+    'SELECT fee_enabled, fee_amount::float8 AS fee_amount, fee_currency, fee_note FROM leagues WHERE id = $1',
+    [req.params.id])).rows[0];
+  if (!l) throw new HttpError(404, 'Liga ne postoji.');
+  const { rows } = await pool.query(
+    `SELECT t.id AS team_id, t.name, lt.fee_paid::float8 AS fee_paid, lt.fee_paid_at, lt.fee_note
+       FROM league_teams lt JOIN teams t ON t.id = lt.team_id
+      WHERE lt.league_id = $1 ORDER BY t.name`, [req.params.id]);
+  const expected = l.fee_enabled ? l.fee_amount * rows.length : 0;
+  const collected = rows.reduce((sum, r) => sum + r.fee_paid, 0);
+  res.json({
+    feeEnabled: l.fee_enabled, feeAmount: l.fee_amount, feeCurrency: l.fee_currency, feeNote: l.fee_note,
+    teams: rows.map((r) => ({
+      teamId: r.team_id, name: r.name, paid: r.fee_paid, paidAt: r.fee_paid_at, note: r.fee_note,
+      status: !l.fee_enabled ? 'n/a' : r.fee_paid >= l.fee_amount && l.fee_amount > 0 ? 'paid' : r.fee_paid > 0 ? 'partial' : 'unpaid',
+    })),
+    summary: { expected, collected, outstanding: Math.max(expected - collected, 0), teamCount: rows.length },
+  });
+}));
+
+/** Evidentiranje uplate jedne ekipe. */
+leagues.put('/:id/fees/:teamId', requireRole('organizer'), wrap(async (req, res) => {
+  const b = z.object({ paid: z.number().min(0).max(1_000_000), note: z.string().max(300).nullish() }).parse(req.body);
+  const { rows } = await pool.query(
+    `UPDATE league_teams SET fee_paid = $3::numeric, fee_paid_at = CASE WHEN $3::numeric > 0 THEN now() ELSE NULL END, fee_note = $4
+      WHERE league_id = $1 AND team_id = $2
+      RETURNING team_id, fee_paid::float8 AS fee_paid, fee_paid_at, fee_note`,
+    [req.params.id, req.params.teamId, b.paid, b.note ?? null]);
+  if (!rows[0]) throw new HttpError(404, 'Ekipa nije u ovoj ligi.');
+  res.json(rows[0]);
 }));
 
 // --- Utakmice ---

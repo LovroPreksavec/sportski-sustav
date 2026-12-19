@@ -296,3 +296,60 @@ describe('brisanje računa', () => {
     expect(r.body.code).toBe('LAST_ORGANIZER');
   });
 });
+
+describe('kotizacija (opcionalna)', () => {
+  it('bez kotizacije liga radi kao i dosad; s kotizacijom se evidentiraju uplate', async () => {
+    // 1) Školsko natjecanje – kotizacija isključena (default)
+    const skolska = await api('post', '/leagues', org).send({ name: 'Školska liga bez kotizacije' });
+    expect(skolska.status).toBe(201);
+    expect(skolska.body.fee_enabled).toBe(false);
+    const f0 = await api('get', `/leagues/${skolska.body.id}/fees`, org);
+    expect(f0.status).toBe(200);
+    expect(f0.body.feeEnabled).toBe(false);
+    expect(f0.body.summary.expected).toBe(0);
+
+    // 2) Ulični turnir – kotizacija uključena već pri stvaranju
+    const turnir = await api('post', '/leagues', org).send({
+      name: 'Ulični turnir', feeEnabled: true, feeAmount: 50, feeCurrency: 'EUR', feeNote: 'nagrade i proslava',
+    });
+    expect(turnir.status).toBe(201);
+    const lid = turnir.body.id;
+    expect(turnir.body.fee_enabled).toBe(true);
+
+    const t1 = (await api('post', '/teams', org).send({ name: 'Kotizacija Ekipa A' })).body.id;
+    const t2 = (await api('post', '/teams', org).send({ name: 'Kotizacija Ekipa B' })).body.id;
+    expect((await api('put', `/leagues/${lid}/teams`, org).send({ teamIds: [t1, t2] })).status).toBe(204);
+
+    let fees = (await api('get', `/leagues/${lid}/fees`, org)).body;
+    expect(fees.summary).toMatchObject({ expected: 100, collected: 0, outstanding: 100, teamCount: 2 });
+    expect(fees.teams.every((t: { status: string }) => t.status === 'unpaid')).toBe(true);
+
+    // Uplata jedne ekipe u cijelosti, druge djelomično
+    expect((await api('put', `/leagues/${lid}/fees/${t1}`, org).send({ paid: 50, note: 'gotovina' })).status).toBe(200);
+    expect((await api('put', `/leagues/${lid}/fees/${t2}`, org).send({ paid: 20 })).status).toBe(200);
+    fees = (await api('get', `/leagues/${lid}/fees`, org)).body;
+    expect(fees.summary).toMatchObject({ expected: 100, collected: 70, outstanding: 30 });
+    expect(fees.teams.find((t: { teamId: string }) => t.teamId === t1).status).toBe('paid');
+    expect(fees.teams.find((t: { teamId: string }) => t.teamId === t2).status).toBe('partial');
+
+    // Promjena popisa ekipa ne briše evidentiranu uplatu ekipe koja ostaje
+    const t3 = (await api('post', '/teams', org).send({ name: 'Kotizacija Ekipa C' })).body.id;
+    expect((await api('put', `/leagues/${lid}/teams`, org).send({ teamIds: [t1, t2, t3] })).status).toBe(204);
+    fees = (await api('get', `/leagues/${lid}/fees`, org)).body;
+    expect(fees.teams.find((t: { teamId: string }) => t.teamId === t1).paid).toBe(50);
+    expect(fees.summary.expected).toBe(150);
+
+    // Isključivanje kotizacije čuva podatke, ali liga više ne traži naplatu
+    expect((await api('put', `/leagues/${lid}/fee`, org).send({ feeEnabled: false })).status).toBe(200);
+    fees = (await api('get', `/leagues/${lid}/fees`, org)).body;
+    expect(fees.feeEnabled).toBe(false);
+    expect(fees.summary.expected).toBe(0);
+    expect(fees.teams.find((t: { teamId: string }) => t.teamId === t1).paid).toBe(50);
+  });
+
+  it('kotizaciju vodi samo organizator', async () => {
+    const l = (await api('post', '/leagues', org).send({ name: 'Liga ovlasti', feeEnabled: true, feeAmount: 10 })).body;
+    expect((await api('get', `/leagues/${l.id}/fees`, cap1)).status).toBe(403);
+    expect((await api('put', `/leagues/${l.id}/fee`, cap1).send({ feeEnabled: false })).status).toBe(403);
+  });
+});
