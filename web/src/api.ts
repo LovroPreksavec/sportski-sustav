@@ -1,7 +1,8 @@
 // Tanak API klijent. U razvoju Vite proxy prosljeđuje /api na backend (port 4100).
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
-export type Role = 'organizer' | 'captain' | 'referee';
+/** 'viewer' = obični korisnik (zadana uloga): pregled liga, rasporeda i rezultata, bez rezervacija. */
+export type Role = 'organizer' | 'captain' | 'referee' | 'viewer';
 export interface User { id: string; email: string; name: string; role: Role; notify_email?: boolean }
 
 let token: string | null = localStorage.getItem('token');
@@ -39,12 +40,37 @@ export const put = <T,>(p: string, b?: unknown) => api<T>('PUT', p, b ?? {});
 export const patch = <T,>(p: string, b?: unknown) => api<T>('PATCH', p, b ?? {});
 export const del = (p: string) => api<void>('DELETE', p);
 
+/** Prilog (potvrda uplate) ide kao sirovo tijelo zahtjeva – vrsta datoteke je u Content-Type. */
+export async function upload(path: string, file: File): Promise<void> {
+  const res = await fetch(`${BASE}/api${path}?filename=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error ?? 'Prilog nije spremljen.', data.code);
+  }
+}
+
+/** Preuzimanje priloga uz Authorization zaglavlje (obični link ga ne nosi). */
+export async function download(path: string, filename: string): Promise<void> {
+  const res = await fetch(`${BASE}/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new ApiError(res.status, 'Prilog nije moguće preuzeti.');
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ---- Tipovi odgovora ----
 export interface Venue { id: string; name: string; kind: string; location: string | null; active: boolean; qr_token?: string }
-export interface Team { id: string; name: string; captain_id: string | null; captain_name: string | null }
+export interface Team { id: string; name: string; captain_id: string | null; captain_name: string | null; player_count?: number }
 export interface League {
   id: string; name: string; sport: string; points_win: number; points_draw: number; points_loss: number;
   rounds: 1 | 2; status: string; team_count?: number; match_count?: number; teams?: { id: string; name: string }[];
+  /** Format ekipe: igrači u polju + vratar (10+1, 5+1, 5+0…). */
+  outfield_players: number; has_goalkeeper: boolean;
   /** Kotizacija je opcionalna; fee_amount stiže iz baze kao numeric (string). */
   fee_enabled?: boolean; fee_amount?: number | string; fee_currency?: string; fee_note?: string | null;
 }
@@ -69,6 +95,32 @@ export interface Booking {
   id: string; venueId: string; venueName: string; userId: string; teamId: string | null; matchId: string | null;
   title: string; start: string; end: string; checkedIn: boolean;
 }
+// ---- Sastav ekipe i formacija ----
+export type Position = 'GK' | 'DEF' | 'MID' | 'FWD';
+export interface Player { id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean }
+export interface Formation {
+  label: string; lines: { position: Position; count: number }[];
+  goalkeepers: number; outfield: number; format: string; valid: boolean; problems: string[];
+}
+export interface TeamLeague { id: string; name: string; sport: string; status: string; outfield_players: number; has_goalkeeper: boolean }
+export interface TeamDetail {
+  id: string; name: string; captain_id: string | null; captain_name: string | null; canManage: boolean;
+  leagues: TeamLeague[]; league: TeamLeague | null; players: Player[]; formation: Formation;
+}
+
+// ---- Prijave ekipa na natjecanje ----
+export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+export interface TeamApplication {
+  id: string; league_id: string; league_name: string;
+  fee_enabled: boolean; fee_amount: number; fee_currency: string;
+  team_id: string; team_name: string;
+  applicant_id: string; applicant_name: string; applicant_email: string;
+  contact_phone: string | null; note: string | null;
+  status: ApplicationStatus; decision_note: string | null; decided_at: string | null; created_at: string;
+  player_count: number;
+  document_id: string | null; document_name: string | null; document_type: string | null; document_size: number | null;
+}
+
 export interface Equipment {
   id: string; name: string; category: string; quantity: number; status: 'ok' | 'damaged' | 'retired';
   venue_name: string | null; open_reports: number;

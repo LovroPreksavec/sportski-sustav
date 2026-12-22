@@ -46,7 +46,7 @@ export default function Bookings() {
 
   const days = Array.from({ length: 7 }, (_, i) => new Date(+weekStart + i * 86400000));
   const canCancel = (b: Booking) => !b.matchId && (user?.role === 'organizer' || b.userId === user?.id);
-  const canBook = user?.role !== 'referee';
+  const canBook = user?.role === 'organizer' || user?.role === 'captain';   // obični korisnik i sudac samo gledaju raspored
 
   if (venues.loading) return <Loading />;
   return (
@@ -68,6 +68,9 @@ export default function Bookings() {
         </div>
       </div>
 
+      {!canBook && (
+        <p className="muted">Raspored je ovdje samo za pregled. Termine rezervira kapetan ekipe ili organizator.</p>
+      )}
       {canBook && (
         <form className="card" onSubmit={book}>
           <h2>Nova rezervacija</h2>

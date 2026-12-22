@@ -8,6 +8,7 @@ import Bookings from './pages/Bookings';
 import Leagues from './pages/Leagues';
 import LeagueDetail from './pages/LeagueDetail';
 import Teams from './pages/Teams';
+import Team from './pages/Team';
 import Venues from './pages/Venues';
 import Equipment from './pages/Equipment';
 import Users from './pages/Users';
@@ -32,7 +33,8 @@ export default function App() {
         <Route path="lige/:id" element={<LeagueDetail />} />
         <Route path="oprema" element={<Equipment />} />
         <Route path="postavke" element={<Settings />} />
-        {org && <Route path="ekipe" element={<Teams />} />}
+        <Route path="ekipe" element={<Teams />} />
+        <Route path="ekipe/:id" element={<Team />} />
         {org && <Route path="tereni" element={<Venues />} />}
         {org && <Route path="korisnici" element={<Users />} />}
         <Route path="*" element={<Navigate to="/" replace />} />

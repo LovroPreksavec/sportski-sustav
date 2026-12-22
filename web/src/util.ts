@@ -34,7 +34,22 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], pollMs?: 
 }
 
 export const SEVERITY: Record<string, string> = { minor: 'Manje', major: 'Ozbiljno', unusable: 'Neuporabljivo' };
-export const ROLE_LABEL: Record<string, string> = { organizer: 'Organizator', captain: 'Kapetan', referee: 'Sudac' };
+
+/** Linije u koje se slažu igrači; iz njih se čita formacija (vratar nije njezin dio). */
+export const POSITION_LABEL: Record<string, string> = { GK: 'Vratar', DEF: 'Obrana', MID: 'Vezni red', FWD: 'Napad' };
+export const POSITION_SHORT: Record<string, string> = { GK: 'VR', DEF: 'OBR', MID: 'VEZ', FWD: 'NAP' };
+/** Format ekipe iz postavki lige, npr. 10+1. */
+export const teamFormat = (l: { outfield_players: number; has_goalkeeper: boolean }) =>
+  `${l.outfield_players}+${l.has_goalkeeper ? 1 : 0}`;
+
+export const APPLICATION_STATUS: Record<string, [string, string]> = {
+  pending: ['warn', 'Čeka odluku'], approved: ['ok', 'Prihvaćena'],
+  rejected: ['danger', 'Odbijena'], withdrawn: ['', 'Povučena'],
+};
+
+/** Veličina datoteke u čitljivom obliku. */
+export const fmtBytes = (n: number) => n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`;
+export const ROLE_LABEL: Record<string, string> = { viewer: 'Korisnik', organizer: 'Organizator', captain: 'Kapetan', referee: 'Sudac' };
 
 /** Iznos s valutom, npr. 50 EUR -> "50,00 €". Nepoznata valuta -> "50,00 XYZ". */
 export function fmtMoney(amount: number, currency = 'EUR') {

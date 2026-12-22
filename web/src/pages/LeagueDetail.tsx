@@ -3,10 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ApiError, del, get, post, put, type League, type LeagueFees, type Match, type Standing, type Team, type Venue } from '../api';
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading, Modal, StatusBadge } from '../components/ui';
-import { fmtDateTime, fmtMoney, fromLocalInput, toLocalInput, useLoad } from '../util';
+import { fmtDateTime, fmtMoney, fromLocalInput, teamFormat, toLocalInput, useLoad } from '../util';
 import { Icon } from '../components/Icon';
+import ApplyTeam from '../components/ApplyTeam';
+import Applications from '../components/Applications';
 
-type Tab = 'tablica' | 'utakmice' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
+type Tab = 'tablica' | 'utakmice' | 'prijave' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
 interface Issue { issue: 'unscheduled' | 'overdue' | 'venue_inactive'; match: Match }
 interface Conflict { kind: string; message: string }
 interface Ref { id: string; name: string }
@@ -17,13 +19,16 @@ export default function LeagueDetail() {
   const nav = useNavigate();
   const org = user?.role === 'organizer';
   const [tab, setTab] = useState<Tab>('tablica');
+  const [applying, setApplying] = useState(false);
   const league = useLoad(() => get<League>(`/leagues/${id}`), [id]);
   if (league.loading) return <Loading />;
   if (!league.data) return <ErrorBox msg={league.error || 'Liga ne postoji.'} />;
   const l = league.data;
+  // Prijave su otvorene dok raspored nije generiran i natjecanje nije završeno.
+  const applicationsOpen = (l.match_count ?? 0) === 0 && l.status !== 'finished';
 
   const tabs: [Tab, string][] = [['tablica', 'Tablica'], ['utakmice', 'Utakmice'],
-    ...(org ? [['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : [])];
+    ...(org ? [['prijave', 'Prijave'], ['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : [])];
 
   async function remove() {
     if (!confirm(`Obrisati ligu "${l.name}" i sve njezine utakmice?`)) return;
@@ -33,15 +38,23 @@ export default function LeagueDetail() {
   return (
     <div className="stack">
       <div className="row between">
-        <div><h1>{l.name}</h1><div className="muted">{l.sport} · bodovanje {l.points_win}-{l.points_draw}-{l.points_loss} · {l.rounds === 2 ? 'dvokružni' : 'jednokružni'} sustav</div>
+        <div><h1>{l.name}</h1><div className="muted">{l.sport} · format ekipe {teamFormat(l)} · bodovanje {l.points_win}-{l.points_draw}-{l.points_loss} · {l.rounds === 2 ? 'dvokružni' : 'jednokružni'} sustav</div>
           {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi{l.fee_note ? ` · ${l.fee_note}` : ''}</div>}</div>
-        {org && <button className="danger" onClick={remove}>Obriši ligu</button>}
+        <div className="row">
+          {!org && (applicationsOpen
+            ? <button className="primary" onClick={() => setApplying(true)}><Icon name="users" size={16} /> Prijavi ekipu</button>
+            : <span className="badge">Prijave su zatvorene</span>)}
+          {org && <button className="danger" onClick={remove}>Obriši ligu</button>}
+        </div>
       </div>
+      {applying && <ApplyTeam league={l} onClose={() => setApplying(false)}
+        onDone={() => { setApplying(false); league.reload(); alert('Prijava je poslana. Ekipu vodiš kao kapetan, a organizator će potvrditi ulazak u natjecanje.'); }} />}
       <div className="tabs" role="tablist">
         {tabs.map(([t, label]) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{label}</button>)}
       </div>
       {tab === 'tablica' && <StandingsTab id={l.id} />}
       {tab === 'utakmice' && <MatchesTab league={l} org={org} />}
+      {tab === 'prijave' && <Applications league={l} onChange={league.reload} />}
       {tab === 'ekipe' && <TeamsTab league={l} onChange={league.reload} />}
       {tab === 'raspored' && <ScheduleTab league={l} onChange={league.reload} />}
       {tab === 'kotizacija' && <FeesTab league={l} onChange={league.reload} />}
@@ -159,6 +172,43 @@ function SlotModal({ match, onClose, onSaved }: { match: Match; onClose: () => v
   );
 }
 
+/** Format ekipe (10+1, 5+1, 5+0…) – po njemu se provjerava je li prva postava ekipe potpuna. */
+function FormatCard({ league, onChange }: { league: League; onChange: () => void }) {
+  const [f, setF] = useState({ outfieldPlayers: league.outfield_players, hasGoalkeeper: league.has_goalkeeper });
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  const dirty = f.outfieldPlayers !== league.outfield_players || f.hasGoalkeeper !== league.has_goalkeeper;
+
+  async function save(e: FormEvent) {
+    e.preventDefault(); setError(''); setMsg('');
+    try { await put(`/leagues/${league.id}/format`, f); setMsg('Format je spremljen.'); onChange(); }
+    catch (err) { setError((err as Error).message); }
+  }
+  return (
+    <form className="card stack" onSubmit={save}>
+      <h3>Format ekipe</h3>
+      <p className="muted small">
+        Koliko je igrača u polju i igra li se s vratarom. Iz toga ekipe vide koliko igrača ide u prvu postavu,
+        pa se njihova formacija (npr. {f.outfieldPlayers === 5 ? '2-1-2' : '4-3-3'}) može provjeriti.
+      </p>
+      <div className="form-grid">
+        <label>Igrača u polju
+          <input type="number" min={1} max={10} value={f.outfieldPlayers}
+            onChange={(e) => setF({ ...f, outfieldPlayers: +e.target.value })} />
+        </label>
+        <label className="check" style={{ alignSelf: 'center' }}>
+          <input type="checkbox" checked={f.hasGoalkeeper} onChange={(e) => setF({ ...f, hasGoalkeeper: e.target.checked })} />
+          <span>Igra se s vratarom</span>
+        </label>
+        <div><div className="small muted">Format</div><div className="stat" style={{ fontSize: '1.4rem' }}>{f.outfieldPlayers}+{f.hasGoalkeeper ? 1 : 0}</div></div>
+        <button className="primary" disabled={!dirty}>Spremi format</button>
+      </div>
+      {msg && <div className="alert info">{msg}</div>}
+      <ErrorBox msg={error} />
+    </form>
+  );
+}
+
 function TeamsTab({ league, onChange }: { league: League; onChange: () => void }) {
   const all = useLoad(() => get<Team[]>('/teams'), []);
   const [sel, setSel] = useState<Set<string>>(new Set(league.teams?.map((t) => t.id)));
@@ -180,8 +230,10 @@ function TeamsTab({ league, onChange }: { league: League; onChange: () => void }
   }
   if (all.loading) return <Loading />;
   return (
-    <div className="card stack">
-      <p className="muted">Odaberite ekipe u ligi, spremite, pa generirajte parove (round-robin).</p>
+    <div className="stack">
+      <FormatCard league={league} onChange={onChange} />
+      <div className="card stack">
+      <p className="muted">Odaberite ekipe u ligi, spremite, pa generirajte parove (round-robin). Ekipe se mogu i same prijaviti (kartica „Prijave").</p>
       {!all.data?.length && <Empty>Prvo dodajte ekipe u izborniku „Ekipe".</Empty>}
       <div className="grid">
         {all.data?.map((t) => (
@@ -195,6 +247,7 @@ function TeamsTab({ league, onChange }: { league: League; onChange: () => void }
         <button disabled={locked} onClick={save}>Spremi ekipe</button>
         <button className="primary" disabled={locked || sel.size < 2} onClick={generate}>Generiraj parove ({sel.size} ekipa)</button>
         {locked && <button className="danger" onClick={reset}>Poništi raspored</button>}
+      </div>
       </div>
     </div>
   );

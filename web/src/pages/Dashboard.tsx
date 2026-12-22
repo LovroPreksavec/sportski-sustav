@@ -4,6 +4,7 @@ import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading, StatusBadge } from '../components/ui';
 import { fmtDateTime, SEVERITY, useLoad } from '../util';
 import { Icon } from '../components/Icon';
+import { MyApplications } from '../components/Applications';
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -26,6 +27,8 @@ export default function Dashboard() {
         <div className="card"><div className="muted small">Utakmice uživo</div><div className="stat">{live.length}</div><Link to="/lige">Lige i tablice <Icon name="arrowRight" size={16} /></Link></div>
         <div className="card"><div className="muted small">Otvorene prijave oštećenja</div><div className="stat">{open.length}</div><Link to="/oprema">Oprema <Icon name="arrowRight" size={16} /></Link></div>
       </div>
+
+      <MyApplications />
 
       <div className="card">
         <h2>Nadolazeće utakmice</h2>

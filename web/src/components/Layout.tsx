@@ -10,7 +10,7 @@ const NAV: { to: string; label: string; ico: IconName; roles?: Role[] }[] = [
   { to: '/', label: 'Početna', ico: 'home' },
   { to: '/termini', label: 'Termini i rezervacije', ico: 'calendar' },
   { to: '/lige', label: 'Lige i tablice', ico: 'trophy' },
-  { to: '/ekipe', label: 'Ekipe', ico: 'users', roles: ['organizer'] },
+  { to: '/ekipe', label: 'Ekipe i sastavi', ico: 'users' },
   { to: '/tereni', label: 'Tereni i QR kodovi', ico: 'pin', roles: ['organizer'] },
   { to: '/oprema', label: 'Oprema i oštećenja', ico: 'toolbox' },
   { to: '/korisnici', label: 'Korisnici i uloge', ico: 'key', roles: ['organizer'] },
