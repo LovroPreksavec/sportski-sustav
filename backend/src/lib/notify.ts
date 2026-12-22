@@ -60,12 +60,13 @@ interface MatchRow extends MatchInfo {
 export async function matchDetails(matchId: string): Promise<MatchRow | null> {
   const { rows } = await pool.query(
     `SELECT m.id, m.starts_at, m.referee_id, l.name AS league_name,
-            h.name AS home_name, a.name AS away_name, v.name AS venue_name,
+            COALESCE(h.name, 'ekipa još nije poznata') AS home_name,
+            COALESCE(a.name, 'ekipa još nije poznata') AS away_name, v.name AS venue_name,
             h.captain_id AS home_captain, a.captain_id AS away_captain
        FROM matches m
        JOIN leagues l ON l.id = m.league_id
-       JOIN teams h ON h.id = m.home_team_id
-       JOIN teams a ON a.id = m.away_team_id
+       LEFT JOIN teams h ON h.id = m.home_team_id
+       LEFT JOIN teams a ON a.id = m.away_team_id
        LEFT JOIN venues v ON v.id = m.venue_id
       WHERE m.id = $1`, [matchId]);
   const r = rows[0];

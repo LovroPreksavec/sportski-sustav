@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { pool, tx } from './db.js';
 import { migrate } from './migrate.js';
 import { roundRobin } from './lib/fixtures.js';
+import { advanceWinners, generateFixtures, seedKnockout } from './lib/tournament.js';
 
 await migrate();
 if ((await pool.query('SELECT 1 FROM users LIMIT 1')).rowCount) {
@@ -15,11 +16,12 @@ const hash = await bcrypt.hash('demo12345', 10);
 await tx(async (c) => {
   const user = async (email: string, name: string, role: string) =>
     (await c.query('INSERT INTO users(email,name,password_hash,role,email_verified_at) VALUES ($1,$2,$3,$4,now()) RETURNING id', [email, name, hash, role])).rows[0].id as string;
-  await user('organizator@demo.hr', 'Ana Organizator', 'organizer');
+  const org = await user('organizator@demo.hr', 'Ana Organizator', 'organizer');
   const k1 = await user('kapetan1@demo.hr', 'Ivan Kapetan', 'captain');
   const k2 = await user('kapetan2@demo.hr', 'Maja Kapetan', 'captain');
   await user('sudac@demo.hr', 'Marko Sudac', 'referee');
-  await user('korisnik@demo.hr', 'Petra Navijač', 'viewer');   // obična (zadana) uloga: samo pregled
+  // Obična (zadana) uloga: pregled – ali i vlastiti turnir, koji onda vodi sama.
+  const korisnik = await user('korisnik@demo.hr', 'Petra Navijač', 'viewer');
 
   for (const [n, k] of [['Dvorana Sjever', 'dvorana'], ['Igralište Park', 'teren'], ['Teren Škola', 'teren']]) {
     await c.query('INSERT INTO venues(name, kind) VALUES ($1,$2)', [n, k]);
@@ -92,14 +94,58 @@ await tx(async (c) => {
   };
 
   const prosla = (await c.query(
-    `INSERT INTO leagues(name, sport, status, outfield_players, has_goalkeeper, series_id, season, season_label)
-     VALUES ('Školska liga 2025/26','nogomet','finished',10,true,$1,2025,'2025/26') RETURNING id`, [ciklus])).rows[0].id;
+    `INSERT INTO leagues(name, sport, status, outfield_players, has_goalkeeper, series_id, season, season_label, owner_id)
+     VALUES ('Školska liga 2025/26','nogomet','finished',10,true,$1,2025,'2025/26',$2) RETURNING id`, [ciklus, org])).rows[0].id;
   await izdanje(prosla, 99, 400);          // cijela prošla sezona je odigrana
 
   const lg = (await c.query(
-    `INSERT INTO leagues(name, sport, status, outfield_players, has_goalkeeper, series_id, season, season_label)
-     VALUES ('Školska liga 2026/27','nogomet','active',10,true,$1,2026,'2026/27') RETURNING id`, [ciklus])).rows[0].id;
+    `INSERT INTO leagues(name, sport, status, outfield_players, has_goalkeeper, series_id, season, season_label, owner_id)
+     VALUES ('Školska liga 2026/27','nogomet','active',10,true,$1,2026,'2026/27',$2) RETURNING id`, [ciklus, org])).rows[0].id;
   await izdanje(lg, 2, 30);                // ovogodišnje izdanje: prva dva kola su odigrana
+
+  // --- Turniri običnog korisnika: eliminacija i kombinacija (liga pa eliminacija) ---
+  //
+  // Petra nije organizator sustava, ali turnire koje je napravila vodi sama.
+
+  /** Upisuje konačan rezultat i tijek utakmice; pobjednik odmah ide dalje. */
+  const odigraj = async (m: { id: string; home_team_id: string; away_team_id: string }, hs: number, as: number, i: number) => {
+    const start = new Date(Date.now() - (20 - i) * 86_400_000);
+    start.setHours(19, 0, 0, 0);
+    await c.query(
+      `UPDATE matches SET starts_at = $2, ends_at = $3, status = 'finished', home_score = $4, away_score = $5, result_at = $2
+        WHERE id = $1`, [m.id, start, new Date(+start + 5_400_000), hs, as]);
+    await golovi(m.id, m.home_team_id, hs, i);
+    await golovi(m.id, m.away_team_id, as, i + 2);
+    await advanceWinners(c, m.id);
+  };
+
+  const cetiri = teamIds.slice(0, 4);
+  const kup = (await c.query(
+    `INSERT INTO leagues(name, sport, status, outfield_players, has_goalkeeper, season,
+                         owner_id, format, third_place, visibility)
+     VALUES ('Kup kvarta','nogomet','active',5,true,2026,$1,'knockout',true,'public') RETURNING *`, [korisnik])).rows[0];
+  for (const t of cetiri) await c.query('INSERT INTO league_teams VALUES ($1,$2)', [kup.id, t]);
+  await generateFixtures(c, kup, cetiri);
+  // Oba polufinala su odigrana, pa finale i utakmica za 3. mjesto imaju svoje parove.
+  const polufinala = (await c.query(
+    `SELECT id, home_team_id, away_team_id FROM matches
+      WHERE league_id = $1 AND phase = 'knockout' AND bracket_round = 1 ORDER BY slot`, [kup.id])).rows;
+  await odigraj(polufinala[0], 2, 1, 1);
+  await odigraj(polufinala[1], 0, 3, 2);
+
+  // Kombinirani format (kao noviji format Lige prvaka): svatko igra 3 utakmice, najbolja 4 idu dalje.
+  // Turnir se dijeli poveznicom, pa nije na javnom popisu.
+  const velika = (await c.query(
+    `INSERT INTO leagues(name, sport, status, outfield_players, has_goalkeeper, season,
+                         owner_id, format, third_place, league_matches, knockout_teams, visibility)
+     VALUES ('Liga prvaka kvarta','nogomet','active',5,true,2026,$1,'hybrid',false,3,4,'link') RETURNING *`, [korisnik])).rows[0];
+  for (const t of teamIds) await c.query('INSERT INTO league_teams VALUES ($1,$2)', [velika.id, t]);
+  await generateFixtures(c, velika, teamIds);
+  const faza = (await c.query(
+    `SELECT id, home_team_id, away_team_id FROM matches
+      WHERE league_id = $1 AND phase = 'league' ORDER BY round, id`, [velika.id])).rows;
+  for (const [i, m] of faza.entries()) await odigraj(m, (i * 3) % 4, (i * 2) % 3, i + 3);
+  await seedKnockout(c, velika.id);        // ligaška faza je gotova -> eliminacija se popunjava iz tablice
   for (const [n, cat, q] of [['Lopte (set od 10)', 'lopte', 10], ['Markeri', 'oprema', 40], ['Golovi (mali)', 'golovi', 4], ['Prsluci', 'oprema', 24]] as const) {
     await c.query('INSERT INTO equipment(name, category, quantity) VALUES ($1,$2,$3)', [n, cat, q]);
   }

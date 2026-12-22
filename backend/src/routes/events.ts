@@ -3,7 +3,9 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
-import { requireAuth, requireRole } from '../lib/auth.js';
+import { requireAuth } from '../lib/auth.js';
+import { leagueAccess, matchAccess, requireLeagueManager, visibleLeagues } from '../lib/access.js';
+import { advanceWinners } from '../lib/tournament.js';
 import { matchSelect } from './leagues.js';
 import {
   playerStats, scoreFromEvents, scorerSummary,
@@ -15,10 +17,12 @@ import {
  *
  * Unos je namjerno kratak: organizator odabere ekipu, strijelca i (ako liga bilježi asistencije)
  * asistenta. Rezultat utakmice se iz zapisa preračuna sam, pa tablica lige ostaje točna.
+ *
+ * Unosi ga voditelj natjecanja – globalni organizator ili vlasnik tog turnira.
  */
 export const matchEvents = Router();
 matchEvents.use(requireAuth);
-const organizerOnly = requireRole('organizer');
+matchEvents.use('/:id', matchAccess);
 
 const EVENT_SELECT = `
   SELECT e.id, e.team_id, e.type, e.minute, e.note, e.created_at,
@@ -52,7 +56,7 @@ async function matchPayload(matchId: string, canEdit: boolean) {
   ]);
   const events = evRows.rows.map(shapeEvent);
   const roster: RosterPlayer[] = rosterRows.rows.map((p) => ({ id: p.id, name: p.name, shirtNumber: p.shirt_number, teamId: p.team_id }));
-  const players = (teamId: string) => rosterRows.rows.filter((p) => p.team_id === teamId)
+  const players = (teamId: string | null) => rosterRows.rows.filter((p) => teamId && p.team_id === teamId)
     .map((p) => ({ id: p.id, name: p.name, position: p.position, shirtNumber: p.shirt_number, starter: p.starter }));
   const fromEvents = scoreFromEvents(events, m.home_team_id, m.away_team_id);
 
@@ -93,10 +97,11 @@ async function syncScore(c: PoolClient, matchId: string, force = false) {
     `UPDATE matches SET home_score = $2, away_score = $3, result_at = now(),
             status = CASE WHEN status = 'scheduled' THEN 'live' ELSE status END
       WHERE id = $1`, [matchId, score.home, score.away]);
+  await advanceWinners(c, matchId);       // ako je eliminacija odigrana, pobjednik ide dalje
 }
 
 matchEvents.get('/:id/events', wrap(async (req, res) => {
-  res.json(await matchPayload(String(req.params.id), req.user!.role === 'organizer'));
+  res.json(await matchPayload(String(req.params.id), !!req.league?.canManage));
 }));
 
 const eventBody = z.object({
@@ -109,7 +114,7 @@ const eventBody = z.object({
 });
 
 /** Jedan zapis u tijeku utakmice. Unosi ga samo organizator. */
-matchEvents.post('/:id/events', organizerOnly, wrap(async (req, res) => {
+matchEvents.post('/:id/events', requireLeagueManager, wrap(async (req, res) => {
   const b = eventBody.parse(req.body);
   const matchId = String(req.params.id);
 
@@ -153,7 +158,7 @@ matchEvents.post('/:id/events', organizerOnly, wrap(async (req, res) => {
   res.status(201).json(await matchPayload(matchId, true));
 }));
 
-matchEvents.delete('/:id/events/:eventId', organizerOnly, wrap(async (req, res) => {
+matchEvents.delete('/:id/events/:eventId', requireLeagueManager, wrap(async (req, res) => {
   const matchId = String(req.params.id);
   await tx(async (c) => {
     const { rowCount } = await c.query('DELETE FROM match_events WHERE id = $1 AND match_id = $2',
@@ -165,7 +170,7 @@ matchEvents.delete('/:id/events/:eventId', organizerOnly, wrap(async (req, res) 
 }));
 
 /** Prepisivanje rezultata iz tijeka utakmice (za već završenu utakmicu koja se ne poklapa). */
-matchEvents.post('/:id/events/apply-score', organizerOnly, wrap(async (req, res) => {
+matchEvents.post('/:id/events/apply-score', requireLeagueManager, wrap(async (req, res) => {
   const matchId = String(req.params.id);
   await tx((c) => syncScore(c, matchId, true));
   res.json(await matchPayload(matchId, true));
@@ -189,6 +194,7 @@ const CONTRIBUTIONS = (where: string) => `
 
 export const leagueStats = Router();
 leagueStats.use(requireAuth);
+leagueStats.use('/:id', leagueAccess);
 
 /** Najbolji strijelci (i asistenti) jednog natjecanja. */
 leagueStats.get('/:id/scorers', wrap(async (req, res) => {
@@ -250,6 +256,7 @@ playerStatsRouter.use(requireAuth);
  * jednostavno izdanje s manjom sezonom.
  */
 playerStatsRouter.get('/:id/stats', wrap(async (req, res) => {
+  const u = req.user!;
   const p = (await pool.query(
     `SELECT p.id, p.name, p.position, p.shirt_number, p.starter, p.team_id, t.name AS team_name
        FROM players p JOIN teams t ON t.id = p.team_id WHERE p.id = $1`, [req.params.id])).rows[0];
@@ -262,9 +269,9 @@ playerStatsRouter.get('/:id/stats', wrap(async (req, res) => {
             sum(c.goals)::int AS goals, sum(c.assists)::int AS assists, sum(c.own_goals)::int AS own_goals,
             count(DISTINCT c.match_id)::int AS matches
        FROM c JOIN leagues l ON l.id = c.league_id LEFT JOIN league_series s ON s.id = l.series_id
-      WHERE c.player_id = $1
+      WHERE c.player_id = $1 AND ${visibleLeagues('$2', '$3')}
       GROUP BY l.id, l.name, l.sport, l.status, l.season, l.season_label, s.id, s.name
-      ORDER BY l.season DESC, l.name`, [req.params.id]);
+      ORDER BY l.season DESC, l.name`, [req.params.id, u.id, u.role === 'organizer']);
 
   const seasons = rows.map((r) => ({
     leagueId: r.league_id, leagueName: r.league_name, sport: r.sport, status: r.status,

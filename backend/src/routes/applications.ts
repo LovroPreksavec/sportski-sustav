@@ -3,7 +3,8 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
-import { requireAuth, requireRole, type AuthUser } from '../lib/auth.js';
+import { requireAuth, type AuthUser } from '../lib/auth.js';
+import { leagueAccessFor } from '../lib/access.js';
 import { applicationDecisionMail, applicationReceivedMail, queueMail } from '../lib/mail.js';
 
 export const applications = Router();
@@ -24,7 +25,7 @@ const rosterItem = z.object({
 });
 
 const SELECT_APPLICATION = `
-  SELECT a.id, a.league_id, l.name AS league_name, l.fee_enabled, l.fee_amount::float8 AS fee_amount, l.fee_currency,
+  SELECT a.id, a.league_id, l.name AS league_name, l.owner_id AS league_owner_id, l.fee_enabled, l.fee_amount::float8 AS fee_amount, l.fee_currency,
          a.team_id, t.name AS team_name, a.applicant_id, u.name AS applicant_name, u.email AS applicant_email,
          a.contact_phone, a.note, a.status, a.decision_note, a.decided_at, a.created_at,
          (SELECT count(*) FROM players p WHERE p.team_id = a.team_id)::int AS player_count,
@@ -35,16 +36,39 @@ const SELECT_APPLICATION = `
     JOIN users u ON u.id = a.applicant_id
     LEFT JOIN application_documents d ON d.application_id = a.id`;
 
-/** Prijavu vidi onaj tko ju je poslao, kapetan prijavljene ekipe i organizator. */
+/** Voditelj natjecanja: globalni organizator ili vlasnik tog turnira. */
+const managesLeague = (user: AuthUser, ownerId: string | null) =>
+  user.role === 'organizer' || (!!ownerId && ownerId === user.id);
+
+/** Prijavu vidi onaj tko ju je poslao, kapetan prijavljene ekipe i voditelj natjecanja. */
 async function loadApplication(id: string, user: AuthUser) {
   const { rows } = await pool.query(
     `${SELECT_APPLICATION} WHERE a.id = $1`, [id]);
   const a = rows[0];
   if (!a) throw new HttpError(404, 'Prijava ne postoji.');
-  if (user.role !== 'organizer' && a.applicant_id !== user.id) {
+  if (!managesLeague(user, a.league_owner_id) && a.applicant_id !== user.id) {
     const captain = await pool.query('SELECT 1 FROM teams WHERE id = $1 AND captain_id = $2', [a.team_id, user.id]);
     if (!captain.rowCount) throw new HttpError(403, 'Ovu prijavu ne možete vidjeti.');
   }
+  return a;
+}
+
+/** O prijavi odlučuje voditelj natjecanja. Vraća prijavu zaključanu za izmjenu. */
+async function lockForDecision(c: PoolClient, id: string, user: AuthUser) {
+  const { rows } = await c.query(
+    `SELECT a.id, a.league_id, a.team_id, a.status, t.name AS team_name, l.name AS league_name, l.owner_id,
+            u.name AS applicant_name, u.email AS applicant_email, u.notify_email
+       FROM team_applications a
+       JOIN teams t ON t.id = a.team_id
+       JOIN leagues l ON l.id = a.league_id
+       JOIN users u ON u.id = a.applicant_id
+      WHERE a.id = $1 FOR UPDATE OF a`, [id]);
+  const a = rows[0];
+  if (!a) throw new HttpError(404, 'Prijava ne postoji.');
+  if (!managesLeague(user, a.owner_id)) {
+    throw new HttpError(403, 'Ovo natjecanje vodi njegov organizator.', 'NOT_LEAGUE_MANAGER');
+  }
+  if (a.status !== 'pending') throw new HttpError(409, 'Prijava je već riješena.');
   return a;
 }
 
@@ -81,10 +105,13 @@ applications.post('/', wrap(async (req, res) => {
     note: z.string().max(500).nullish(),
     roster: z.array(rosterItem).max(MAX_ROSTER).default([]),
   }).parse(req.body);
+  const token = z.object({ token: z.string().max(100).optional() }).parse(req.query).token;
   const user = req.user!;
+  // Na privatni turnir se ne prijavljuje tko ga ne smije ni vidjeti; poveznica vrijedi kao pozivnica.
+  await leagueAccessFor(b.leagueId, user, token);
 
   const created = await tx(async (c) => {
-    const l = (await c.query('SELECT id, name, status FROM leagues WHERE id = $1', [b.leagueId])).rows[0];
+    const l = (await c.query('SELECT id, name, status, owner_id FROM leagues WHERE id = $1', [b.leagueId])).rows[0];
     if (!l) throw new HttpError(404, 'Natjecanje ne postoji.');
     if (l.status === 'finished') throw new HttpError(409, 'Natjecanje je završeno, prijave više nisu moguće.');
     if ((await c.query('SELECT 1 FROM matches WHERE league_id = $1 LIMIT 1', [b.leagueId])).rowCount) {
@@ -112,7 +139,10 @@ applications.post('/', wrap(async (req, res) => {
         `INSERT INTO team_applications(league_id, team_id, applicant_id, contact_phone, note)
          VALUES ($1,$2,$3,$4,$5) RETURNING id`,
         [b.leagueId, team.id, user.id, b.contactPhone ?? null, b.note ?? null]);
-      return { id: rows[0].id as string, teamName: team.name as string, leagueName: l.name as string };
+      return {
+        id: rows[0].id as string, teamName: team.name as string,
+        leagueName: l.name as string, ownerId: l.owner_id as string | null,
+      };
     } catch (e) {
       if ((e as { code?: string }).code === '23505') {
         throw new HttpError(409, 'Ova ekipa je već prijavljena na to natjecanje.', 'ALREADY_APPLIED');
@@ -123,17 +153,19 @@ applications.post('/', wrap(async (req, res) => {
 
   const { rows } = await pool.query(`${SELECT_APPLICATION} WHERE a.id = $1`, [created.id]);
   res.status(201).json(rows[0]);
-  notifyOrganizers(created.teamName, created.leagueName).catch((e) => console.warn('Obavijest:', e));
+  notifyOrganizers(created).catch((e) => console.warn('Obavijest:', e));
 }));
 
-/** Organizatorima (koji žele mailove) javi da je stigla prijava. */
-async function notifyOrganizers(teamName: string, leagueName: string) {
+/** Javi da je stigla prijava: vlasniku turnira i globalnim organizatorima (onima koji žele mailove). */
+async function notifyOrganizers(a: { teamName: string; leagueName: string; ownerId: string | null }) {
   const { rows } = await pool.query(
-    `SELECT name, email FROM users WHERE role = 'organizer' AND deleted_at IS NULL AND notify_email AND email_verified_at IS NOT NULL`);
-  for (const o of rows) queueMail(applicationReceivedMail(o.email, o.name, teamName, leagueName));
+    `SELECT name, email FROM users
+      WHERE (role = 'organizer' OR id = $1::uuid)
+        AND deleted_at IS NULL AND notify_email AND email_verified_at IS NOT NULL`, [a.ownerId]);
+  for (const o of rows) queueMail(applicationReceivedMail(o.email, o.name, a.teamName, a.leagueName));
 }
 
-/** Popis prijava: organizator vidi sve, ostali svoje. */
+/** Popis prijava: organizator vidi sve, vlasnik turnira prijave svojih turnira, ostali svoje. */
 applications.get('/', wrap(async (req, res) => {
   const q = z.object({
     leagueId: z.string().uuid().optional(),
@@ -144,7 +176,7 @@ applications.get('/', wrap(async (req, res) => {
     `${SELECT_APPLICATION}
       WHERE ($1::uuid IS NULL OR a.league_id = $1)
         AND ($2::text IS NULL OR a.status = $2)
-        AND (NOT $3::boolean OR a.applicant_id = $4 OR t.captain_id = $4)
+        AND (NOT $3::boolean OR a.applicant_id = $4 OR t.captain_id = $4 OR l.owner_id = $4)
       ORDER BY a.created_at DESC LIMIT 300`,
     [q.leagueId ?? null, q.status ?? null, mine, req.user!.id]);
   res.json(rows);
@@ -207,9 +239,9 @@ applications.delete('/:id', wrap(async (req, res) => {
   res.status(204).end();
 }));
 
-// --- Odluka organizatora ---
+// --- Odluka voditelja natjecanja ---
 
-applications.post('/:id/approve', requireRole('organizer'), wrap(async (req, res) => {
+applications.post('/:id/approve', wrap(async (req, res) => {
   const b = z.object({
     note: z.string().max(300).nullish(),
     /** Evidentirana uplata kotizacije pri prihvaćanju (neobavezno). */
@@ -217,17 +249,7 @@ applications.post('/:id/approve', requireRole('organizer'), wrap(async (req, res
   }).parse(req.body);
 
   const decided = await tx(async (c) => {
-    const { rows } = await c.query(
-      `SELECT a.id, a.league_id, a.team_id, a.status, t.name AS team_name, l.name AS league_name,
-              u.name AS applicant_name, u.email AS applicant_email, u.notify_email
-         FROM team_applications a
-         JOIN teams t ON t.id = a.team_id
-         JOIN leagues l ON l.id = a.league_id
-         JOIN users u ON u.id = a.applicant_id
-        WHERE a.id = $1 FOR UPDATE OF a`, [req.params.id]);
-    const a = rows[0];
-    if (!a) throw new HttpError(404, 'Prijava ne postoji.');
-    if (a.status !== 'pending') throw new HttpError(409, 'Prijava je već riješena.');
+    const a = await lockForDecision(c, String(req.params.id), req.user!);
     if ((await c.query('SELECT 1 FROM matches WHERE league_id = $1 LIMIT 1', [a.league_id])).rowCount) {
       throw new HttpError(409, 'Raspored je već generiran. Obrišite utakmice prije dodavanja ekipe.');
     }
@@ -250,21 +272,11 @@ applications.post('/:id/approve', requireRole('organizer'), wrap(async (req, res
   }
 }));
 
-applications.post('/:id/reject', requireRole('organizer'), wrap(async (req, res) => {
+applications.post('/:id/reject', wrap(async (req, res) => {
   const b = z.object({ note: z.string().max(300).nullish() }).parse(req.body);
 
   const decided = await tx(async (c) => {
-    const { rows } = await c.query(
-      `SELECT a.id, a.status, t.name AS team_name, l.name AS league_name,
-              u.name AS applicant_name, u.email AS applicant_email, u.notify_email
-         FROM team_applications a
-         JOIN teams t ON t.id = a.team_id
-         JOIN leagues l ON l.id = a.league_id
-         JOIN users u ON u.id = a.applicant_id
-        WHERE a.id = $1 FOR UPDATE OF a`, [req.params.id]);
-    const a = rows[0];
-    if (!a) throw new HttpError(404, 'Prijava ne postoji.');
-    if (a.status !== 'pending') throw new HttpError(409, 'Prijava je već riješena.');
+    const a = await lockForDecision(c, String(req.params.id), req.user!);
     await c.query(
       `UPDATE team_applications SET status = 'rejected', decision_note = $2, decided_at = now(), decided_by = $3 WHERE id = $1`,
       [a.id, b.note ?? null, req.user!.id]);

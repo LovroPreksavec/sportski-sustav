@@ -91,9 +91,13 @@ describe('potvrda emaila', () => {
 
 describe('role-based pristup', () => {
   it('bez tokena je 401', async () => { expect((await api('get', '/venues')).status).toBe(401); });
-  it('kapetan ne može kreirati teren ni ligu', async () => {
+  it('kapetan ne može kreirati teren, ali smije svoj turnir', async () => {
     expect((await api('post', '/venues', cap1).send({ name: 'X Teren' })).status).toBe(403);
-    expect((await api('post', '/leagues', cap1).send({ name: 'Liga' })).status).toBe(403);
+    const l = await api('post', '/leagues', cap1).send({ name: 'Kapetanov turnir' });
+    expect(l.status).toBe(201);
+    expect(l.body.can_manage).toBe(true);
+    // …ali globalne ekipe i dalje vodi organizator sustava
+    expect((await api('post', '/teams', cap1).send({ name: 'Tuđa ekipa' })).status).toBe(403);
   });
   it('kapetan ne vidi QR tokene terena', async () => {
     const r = await api('get', '/venues', cap1);
@@ -819,5 +823,231 @@ describe('tijek utakmice i statistika kroz godine', () => {
     // zauzeta sezona istog ciklusa
     const clash = await api('put', `/leagues/${stara.body.id}/season`, org).send({ seriesId: series, season: 2025 });
     expect(clash.status).toBe(409);
+  });
+});
+
+describe('formati turnira, vlasništvo i preglednost', () => {
+  interface BracketMatch {
+    id: string; bracketRound: number; slot: number; phase: string; label: string | null;
+    homeTeamId: string | null; homeName: string | null; awayTeamId: string | null; awayName: string | null;
+    homeSeed: number | null; awaySeed: number | null; status: string; needsWinner: boolean; winnerTeamId: string | null;
+  }
+  interface BracketView {
+    rounds: { bracketRound: number; label: string; matches: BracketMatch[] }[];
+    thirdPlace: BracketMatch | null;
+    champion: { teamId: string; name: string } | null;
+    thirdPlaceTeam: { teamId: string; name: string } | null;
+  }
+
+  let userToken = '', userId = '';
+  let cupId = '';
+  const cupTeams: string[] = [];
+
+  /** Upis konačnog rezultata od voditelja turnira. */
+  const finish = (matchId: string, home: number, away: number, token: string) =>
+    api('post', `/matches/${matchId}/result`, token).send({
+      opId: `op-${matchId}-${home}-${away}`, homeScore: home, awayScore: away,
+      status: 'finished', recordedAt: new Date().toISOString(),
+    });
+
+  const bracket = async (leagueId: string, token: string) =>
+    (await api('get', `/leagues/${leagueId}/bracket`, token)).body as BracketView;
+
+  beforeAll(async () => {
+    const u = await register('turnir@test.hr', 'Ivan Organizira');
+    userToken = u.token; userId = u.user.id;
+    expect(u.user.role).toBe('viewer');
+  });
+
+  it('obični korisnik napravi turnir i vodi ga – ali samo njega', async () => {
+    const r = await api('post', '/leagues', userToken).send({
+      name: 'Kup kvarta', format: 'knockout', thirdPlace: true, visibility: 'public',
+    });
+    expect(r.status).toBe(201);
+    cupId = r.body.id;
+    expect(r.body.owner_id).toBe(userId);
+    expect(r.body.format).toBe('knockout');
+    expect(r.body.can_manage).toBe(true);
+    expect(typeof r.body.share_token).toBe('string');
+
+    // Globalna uloga mu se nije promijenila.
+    expect((await api('get', '/users', userToken)).status).toBe(403);
+    // Na tuđem natjecanju nema ovlasti.
+    const tudji = (await api('post', '/leagues', org).send({ name: 'Tuđi turnir' })).body;
+    expect((await api('put', `/leagues/${tudji.id}/rules`, userToken)
+      .send({ pointsWin: 3, pointsDraw: 1, pointsLoss: 0 })).status).toBe(403);
+    // Svoje ekipe dodaje sam, bez organizatora sustava.
+    for (const name of ['Kvart A', 'Kvart B', 'Kvart C', 'Kvart D']) {
+      const t = await api('post', `/leagues/${cupId}/teams`, userToken).send({ name });
+      expect(t.status).toBe(201);
+      cupTeams.push(t.body.id);
+    }
+    expect((await api('post', `/leagues/${tudji.id}/teams`, userToken).send({ name: 'Ne može' })).status).toBe(403);
+  });
+
+  it('eliminacija: ždrijeb, prolazak dalje i utakmica za 3. mjesto', async () => {
+    const g = await api('post', `/leagues/${cupId}/generate`, userToken);
+    expect(g.status).toBe(201);
+    // 4 ekipe: 2 polufinala + finale + utakmica za 3. mjesto.
+    expect(g.body).toMatchObject({ leagueMatches: 0, knockoutMatches: 4 });
+
+    const b0 = await bracket(cupId, userToken);
+    expect(b0.rounds.map((r) => r.label)).toEqual(['Polufinale', 'Finale']);
+    expect(b0.thirdPlace).not.toBeNull();
+    const semis = b0.rounds[0].matches;
+    expect(semis.map((m) => [m.homeSeed, m.awaySeed])).toEqual([[1, 4], [2, 3]]);
+    // Finale i utakmica za 3. mjesto još nemaju ekipe – čekaju polufinala.
+    expect(b0.rounds[1].matches[0].homeTeamId).toBeNull();
+
+    // Prvo polufinale: domaćin prolazi.
+    expect((await finish(semis[0].id, 2, 0, userToken)).status).toBe(200);
+    // Drugo polufinale neriješeno -> nema pobjednika dok nema jedanaesteraca.
+    expect((await finish(semis[1].id, 1, 1, userToken)).status).toBe(200);
+
+    const b1 = await bracket(cupId, userToken);
+    const final1 = b1.rounds[1].matches[0];
+    expect(final1.homeTeamId).toBe(semis[0].homeTeamId);     // pobjednik prvog polufinala
+    expect(final1.awayTeamId).toBeNull();                    // drugo polufinale još nije riješeno
+    const open = b1.rounds[0].matches.find((m) => m.needsWinner);
+    expect(open?.id).toBe(semis[1].id);
+
+    // Isto javljaju i "stvari koje traže pažnju".
+    const issues = (await api('get', `/leagues/${cupId}/issues`, userToken)).body as { issue: string }[];
+    expect(issues.some((x) => x.issue === 'needs_winner')).toBe(true);
+
+    // Jedanaesterci odlučuju.
+    const pens = await api('put', `/matches/${semis[1].id}/penalties`, userToken).send({ homePens: 5, awayPens: 4 });
+    expect(pens.status).toBe(200);
+    expect((await api('put', `/matches/${semis[1].id}/penalties`, userToken)
+      .send({ homePens: 3, awayPens: 3 })).status).toBe(400);
+
+    const b2 = await bracket(cupId, userToken);
+    const final2 = b2.rounds[1].matches[0];
+    expect(final2.awayTeamId).toBe(semis[1].homeTeamId);
+    // Gubitnici polufinala igraju za 3. mjesto.
+    expect([b2.thirdPlace!.homeTeamId, b2.thirdPlace!.awayTeamId])
+      .toEqual([semis[0].awayTeamId, semis[1].awayTeamId]);
+
+    expect((await finish(final2.id, 3, 1, userToken)).status).toBe(200);
+    expect((await finish(b2.thirdPlace!.id, 1, 0, userToken)).status).toBe(200);
+
+    const b3 = await bracket(cupId, userToken);
+    expect(b3.champion?.teamId).toBe(final2.homeTeamId);
+    expect(b3.thirdPlaceTeam?.teamId).toBe(b2.thirdPlace!.homeTeamId);
+  });
+
+  it('kombinirani format: ligaška faza pa eliminacija najboljih', async () => {
+    const l = (await api('post', '/leagues', userToken).send({
+      name: 'Velika liga', format: 'hybrid', leagueMatches: 3, knockoutTeams: 2, thirdPlace: false,
+    })).body;
+    expect(l.format).toBe('hybrid');
+    const ids: string[] = [];
+    for (const name of ['Veliki A', 'Veliki B', 'Veliki C', 'Veliki D']) {
+      ids.push((await api('post', `/leagues/${l.id}/teams`, userToken).send({ name })).body.id);
+    }
+    const g = await api('post', `/leagues/${l.id}/generate`, userToken);
+    expect(g.status).toBe(201);
+    // 4 ekipe x 3 kola = 6 utakmica ligaške faze, pa finale dvoje najboljih.
+    expect(g.body).toMatchObject({ leagueMatches: 6, knockoutMatches: 1 });
+
+    const b0 = await bracket(l.id, userToken);
+    const finale = b0.rounds[0].matches[0];
+    expect([finale.homeSeed, finale.awaySeed]).toEqual([1, 2]);
+    expect(finale.homeTeamId).toBeNull();
+
+    // Dok ligaška faza traje, eliminacija se ne popunjava.
+    const early = await api('post', `/leagues/${l.id}/seed-knockout`, userToken).send({});
+    expect(early.status).toBe(409);
+    expect(early.body.code).toBe('LEAGUE_PHASE_OPEN');
+
+    const phase = ((await api('get', `/leagues/${l.id}/matches`, userToken)).body as any[])
+      .filter((m) => m.phase === 'league');
+    expect(phase).toHaveLength(6);
+    // "Veliki A" dobiva sve svoje utakmice, "Veliki B" sve ostale -> prva dva mjesta.
+    for (const m of phase) {
+      const homeWins = m.home_team_id === ids[0] || (m.home_team_id === ids[1] && m.away_team_id !== ids[0]);
+      expect((await finish(m.id, homeWins ? 2 : 0, homeWins ? 0 : 2, userToken)).status).toBe(200);
+    }
+
+    const table = (await api('get', `/leagues/${l.id}/standings`, userToken)).body as { teamId: string; played: number }[];
+    expect(table.map((t) => t.teamId).slice(0, 2)).toEqual([ids[0], ids[1]]);
+    expect(table[0].played).toBe(3);        // eliminacija se u tablicu ne broji
+
+    // Kraj ligaške faze sam popuni eliminaciju.
+    const b1 = await bracket(l.id, userToken);
+    expect(b1.rounds[0].matches[0].homeTeamId).toBe(ids[0]);
+    expect(b1.rounds[0].matches[0].awayTeamId).toBe(ids[1]);
+  });
+
+  it('privatni turnir vide samo voditelj i sudionici', async () => {
+    const l = (await api('post', '/leagues', userToken).send({ name: 'Tajni turnir', visibility: 'private' })).body;
+    expect((await api('get', `/leagues/${l.id}`, userToken)).status).toBe(200);
+    // Tuđem korisniku turnir ne postoji – ni to se ne odaje.
+    const hidden = await api('get', `/leagues/${l.id}`, cap1);
+    expect(hidden.status).toBe(404);
+    expect(hidden.body.code).toBe('LEAGUE_NOT_VISIBLE');
+    expect(((await api('get', '/leagues', cap1)).body as any[]).some((x) => x.id === l.id)).toBe(false);
+    expect(((await api('get', '/leagues', userToken)).body as any[]).some((x) => x.id === l.id)).toBe(true);
+    // Globalni organizator vidi sve.
+    expect((await api('get', `/leagues/${l.id}`, org)).status).toBe(200);
+    // Prijava na turnir koji se ne smije ni vidjeti ne prolazi.
+    expect((await api('post', '/applications', cap1).send({ leagueId: l.id, teamName: 'Nepozvani' })).status).toBe(404);
+  });
+
+  it('turnir preko poveznice otvara tko ima token, ali nije na popisu', async () => {
+    const l = (await api('post', '/leagues', userToken).send({ name: 'Turnir na poveznicu' })).body;
+    const v = await api('put', `/leagues/${l.id}/visibility`, userToken).send({ visibility: 'link' });
+    expect(v.status).toBe(200);
+    const token = v.body.share_token as string;
+    expect(token).toBeTruthy();
+
+    expect((await api('get', `/leagues/${l.id}`, cap1)).status).toBe(404);
+    const shared = await api('get', `/leagues/${l.id}?token=${token}`, cap1);
+    expect(shared.status).toBe(200);
+    expect(shared.body.can_manage).toBe(false);
+    expect(shared.body.share_token).toBeUndefined();        // token ne ide dalje od voditelja
+    // Ni s poveznicom nije na javnom popisu…
+    expect(((await api('get', '/leagues', cap1)).body as any[]).some((x) => x.id === l.id)).toBe(false);
+    // …ali vlasnik ga mora naći među svojima.
+    expect(((await api('get', '/leagues', userToken)).body as any[]).some((x) => x.id === l.id)).toBe(true);
+
+    // Nova poveznica gasi staru.
+    const rotated = await api('put', `/leagues/${l.id}/visibility`, userToken).send({ visibility: 'link', rotateToken: true });
+    expect(rotated.body.share_token).not.toBe(token);
+    expect((await api('get', `/leagues/${l.id}?token=${token}`, cap1)).status).toBe(404);
+    expect((await api('get', `/leagues/${l.id}?token=${rotated.body.share_token}`, cap1)).status).toBe(200);
+  });
+
+  it('format se mijenja samo dok raspored nije generiran', async () => {
+    const l = (await api('post', '/leagues', userToken).send({ name: 'Promjena formata' })).body;
+    const t = await api('put', `/leagues/${l.id}/tournament`, userToken).send({ format: 'hybrid', leagueMatches: 2 });
+    expect(t.status).toBe(200);
+    expect(t.body).toMatchObject({ format: 'hybrid', league_matches: 2 });
+    for (const name of ['Format A', 'Format B']) {
+      await api('post', `/leagues/${l.id}/teams`, userToken).send({ name });
+    }
+    expect((await api('post', `/leagues/${l.id}/generate`, userToken)).status).toBe(201);
+    const late = await api('put', `/leagues/${l.id}/tournament`, userToken).send({ format: 'league' });
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe('FIXTURES_EXIST');
+  });
+
+  it('vlasnik turnira rješava prijave na svoj turnir, ali ne i na tuđi', async () => {
+    const mine = (await api('post', '/leagues', userToken).send({ name: 'Prijave kod mene' })).body;
+    const r = await api('post', '/applications', cap1).send({ leagueId: mine.id, teamId: null, teamName: 'Prijavljeni kvart' });
+    expect(r.status).toBe(201);
+    // Vlasnik vidi prijavu i odlučuje o njoj.
+    expect(((await api('get', `/applications?leagueId=${mine.id}`, userToken)).body as any[])).toHaveLength(1);
+    expect((await api('post', `/applications/${r.body.id}/approve`, userToken).send({})).status).toBe(200);
+    expect(((await api('get', `/leagues/${mine.id}`, userToken)).body.teams as any[]).map((t) => t.name))
+      .toContain('Prijavljeni kvart');
+
+    // O tuđoj prijavi ne odlučuje.
+    const tudji = (await api('post', '/leagues', org).send({ name: 'Tuđe prijave' })).body;
+    const r2 = await api('post', '/applications', cap1).send({ leagueId: tudji.id, teamName: 'Druga ekipa' });
+    expect(r2.status).toBe(201);
+    const no = await api('post', `/applications/${r2.body.id}/approve`, userToken).send({});
+    expect(no.status).toBe(403);
+    expect(no.body.code).toBe('NOT_LEAGUE_MANAGER');
   });
 });
