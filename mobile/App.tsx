@@ -17,6 +17,8 @@ import ApplyScreen from './src/screens/ApplyScreen';
 import WatchScreen from './src/screens/WatchScreen';
 import CheckInScreen from './src/screens/CheckInScreen';
 import MatchesScreen from './src/screens/MatchesScreen';
+import MatchScreen from './src/screens/MatchScreen';
+import PlayerScreen from './src/screens/PlayerScreen';
 import ResultScreen from './src/screens/ResultScreen';
 import EquipmentScreen from './src/screens/EquipmentScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
@@ -67,6 +69,8 @@ function Root() {
           <Stack.Screen name="League" component={LeagueScreen} options={{ title: 'Liga' }} />
           <Stack.Screen name="Team" component={TeamScreen} options={{ title: 'Ekipa' }} />
           <Stack.Screen name="Apply" component={ApplyScreen} options={{ title: 'Prijava ekipe' }} />
+          <Stack.Screen name="Match" component={MatchScreen} options={{ title: 'Utakmica' }} />
+          <Stack.Screen name="Player" component={PlayerScreen} options={{ title: 'Igrač' }} />
           <Stack.Screen name="Result" component={ResultScreen} options={{ title: 'Unos rezultata' }} />
           <Stack.Screen name="Watch" component={WatchScreen} options={{ title: 'Prati termin' }} />
         </Stack.Navigator>

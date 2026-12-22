@@ -4,6 +4,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { del, get, post, put, type Formation, type Player, type Position, type TeamDetail } from '../api';
 import { useTheme } from '../theme';
 import { Banner, Btn, Card, Chip, Empty, Field, H1, Muted, T, s } from '../ui';
+import { Icon } from '../icons';
 
 export const POSITION_LABEL: Record<Position, string> = { GK: 'Vratar', DEF: 'Obrana', MID: 'Vezni red', FWD: 'Napad' };
 export const POSITION_SHORT: Record<Position, string> = { GK: 'VR', DEF: 'OBR', MID: 'VEZ', FWD: 'NAP' };
@@ -102,12 +103,16 @@ export default function TeamScreen({ route, navigation }: any) {
       {team.players.length === 0 && <Empty>Sastav je prazan.</Empty>}
       {team.players.map((pl) => (
         <Card key={pl.id}>
-          <View style={s.row}>
-            <View style={{ flex: 1 }}>
-              <T bold>{pl.shirtNumber ? `${pl.shirtNumber}. ` : ''}{pl.name}</T>
-              <Muted>{POSITION_LABEL[pl.position]} · {pl.starter ? 'prva postava' : 'klupa'}</Muted>
+          <Pressable onPress={() => navigation.navigate('Player', { playerId: pl.id })}
+            accessibilityRole="button" accessibilityLabel={`Statistika – ${pl.name}`}>
+            <View style={s.row}>
+              <View style={{ flex: 1 }}>
+                <T bold>{pl.shirtNumber ? `${pl.shirtNumber}. ` : ''}{pl.name}</T>
+                <Muted>{POSITION_LABEL[pl.position]} · {pl.starter ? 'prva postava' : 'klupa'}</Muted>
+              </View>
+              <Icon name="chart" size={18} color={p.muted} />
             </View>
-          </View>
+          </Pressable>
           {team.canManage && (
             <>
               <View style={s.wrap}>
@@ -137,7 +142,7 @@ export default function TeamScreen({ route, navigation }: any) {
       {team.canManage && (
         <Muted>
           Pozicija igrača određuje formaciju: broj igrača u obrani, veznom redu i napadu (npr. 4-3-3).
-          Igrači na klupi se ne broje.
+          Igrači na klupi se ne broje. Dodir na igrača otvara njegovu statistiku kroz godine.
         </Muted>
       )}
     </ScrollView>

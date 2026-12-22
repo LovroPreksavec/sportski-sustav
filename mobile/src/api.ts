@@ -69,14 +69,17 @@ export async function uploadFile(path: string, uri: string, name: string, mimeTy
 
 export interface Match {
   id: string; league_name: string; round: number; home_name: string; away_name: string;
+  home_team_id?: string; away_team_id?: string;
   venue_name: string | null; starts_at: string | null; ends_at: string | null;
   status: 'scheduled' | 'live' | 'finished'; home_score: number | null; away_score: number | null;
   referee_id: string | null;
+  season?: number; season_label?: string | null; track_assists?: boolean;
 }
 export interface Booking { id: string; venueId: string; venueName: string; title: string; start: string; end: string; matchId: string | null; checkedIn: boolean }
 export interface Venue { id: string; name: string; kind: string; active: boolean }
 export interface Equipment { id: string; name: string; category: string; status: 'ok' | 'damaged' | 'retired' }
 export interface Watch { id: string; venueName: string; start: string; end: string }
+export interface LeagueEdition { id: string; name: string; season: number; season_label: string | null; status: string }
 export interface League {
   id: string; name: string; sport: string; status: 'draft' | 'active' | 'finished';
   points_win: number; points_draw: number; points_loss: number; rounds: number;
@@ -85,6 +88,10 @@ export interface League {
   outfield_players: number; has_goalkeeper: boolean;
   /** Kotizacija je opcionalna; iznos stiže iz baze kao numeric (string). */
   fee_enabled?: boolean; fee_amount?: number | string; fee_currency?: string; fee_note?: string | null;
+  /** Izdanje turnira: sezona (godina) i ciklus koji veže izdanja istog turnira kroz godine. */
+  series_id: string | null; series_name?: string | null; season: number; season_label: string | null;
+  track_assists: boolean;
+  editions?: LeagueEdition[];
 }
 export interface Standing {
   teamId: string; name: string; played: number; won: number; drawn: number; lost: number;
@@ -103,6 +110,55 @@ export interface TeamLeague { id: string; name: string; sport: string; status: s
 export interface TeamDetail {
   id: string; name: string; captain_id: string | null; captain_name: string | null; canManage: boolean;
   leagues: TeamLeague[]; league: TeamLeague | null; players: Player[]; formation: Formation;
+}
+
+// ---- Tijek utakmice (golovi i asistencije) i statistika ----
+export type MatchEventType = 'goal' | 'own_goal';
+export interface MatchEvent {
+  id: string; type: MatchEventType;
+  /** Ekipa kojoj gol ulazi u rezultat (kod autogola je to protivnik strijelca). */
+  teamId: string; minute: number | null;
+  playerId: string | null; playerName: string | null;
+  assistPlayerId: string | null; assistName: string | null;
+  note: string | null; createdAt: string;
+}
+export interface MatchPlayerStat {
+  playerId: string; playerName: string; shirtNumber: number | null;
+  teamId: string; side: 'home' | 'away'; goals: number; assists: number; ownGoals: number;
+}
+export interface MatchSide { id: string; name: string; players: Player[] }
+export interface MatchEvents {
+  match: Match; canEdit: boolean; trackAssists: boolean;
+  events: MatchEvent[];
+  teams: { home: MatchSide; away: MatchSide };
+  stats: MatchPlayerStat[];
+  scorers: { home: string[]; away: string[] };
+  score: {
+    fromEvents: { home: number; away: number };
+    recorded: { home: number; away: number } | null;
+    /** Poklapa li se upisani rezultat sa zabilježenim golovima. */
+    matches: boolean;
+  };
+}
+export interface ScorerRow {
+  playerId: string; playerName: string; shirtNumber: number | null;
+  teamId: string | null; teamName: string | null;
+  goals: number; assists: number; ownGoals: number; matches: number;
+}
+export interface LeagueScorers {
+  leagueId: string; leagueName: string; season: number; seasonLabel: string | null;
+  trackAssists: boolean; rows: ScorerRow[];
+}
+/** Učinak igrača u jednom izdanju turnira. */
+export interface PlayerSeason {
+  leagueId: string; leagueName: string; sport: string; status: string;
+  season: number; seasonLabel: string | null; seriesId: string | null; seriesName: string | null;
+  goals: number; assists: number; ownGoals: number; matches: number;
+}
+export interface PlayerStats {
+  player: { id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean; teamId: string; teamName: string };
+  seasons: PlayerSeason[];
+  totals: { goals: number; assists: number; ownGoals: number; matches: number; editions: number };
 }
 
 // ---- Prijave ekipa na natjecanje ----

@@ -20,6 +20,9 @@ const PATHS = {
   arrowRight: <Path d="M5 12h14M13 6l6 6-6 6" />,
   trophy: <><Path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" /><Path d="M7 6H4.5v1.5A3.5 3.5 0 0 0 7.6 11M17 6h2.5v1.5a3.5 3.5 0 0 1-3.1 3.5" /><Path d="M12 14v3.5M8.5 21h7M9.5 21l.5-3.5h4l.5 3.5" /></>,
   pin: <><Path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" /><Circle cx="12" cy="9.5" r="2.5" /></>,
+  // Tijek utakmice: asistencija (dodavanje prema lopti) i tablica učinka.
+  assist: <><Circle cx="17.5" cy="16.5" r="3.5" /><Path d="M4 6.5c0 6 4.4 9.3 9.8 10" /><Path d="M4 11.5v-5h5" /></>,
+  chart: <><Path d="M4 4v16h16" /><Path d="M8 17v-5M12.5 17V8M17 17v-7" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

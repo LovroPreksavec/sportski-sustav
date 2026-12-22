@@ -6,7 +6,7 @@ import { get, type Match } from '../api';
 import { useAuth } from '../auth';
 import { subscribePending, type ResultOp } from '../offline';
 import { useTheme } from '../theme';
-import { Banner, Card, Empty, fmt, Muted, T } from '../ui';
+import { Banner, Btn, Card, Empty, fmt, Muted, T } from '../ui';
 import { Icon } from '../icons';
 
 const CACHE = 'matches_cache_v1';
@@ -55,7 +55,7 @@ export default function MatchesScreen() {
       {pending.length > 0 && <Banner kind="info" icon="clock">{pending.length} unos(a) čeka sinkronizaciju</Banner>}
       {shown.length === 0 && <Empty>Nema utakmica.</Empty>}
       {shown.map((m) => (
-        <Pressable key={m.id} disabled={!canScore || m.status === 'finished'} onPress={() => nav.navigate('Result', { match: m })}>
+        <Pressable key={m.id} onPress={() => nav.navigate('Match', { matchId: m.id })}>
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Muted>{m.league_name} · {m.round}. kolo</Muted>
@@ -68,7 +68,13 @@ export default function MatchesScreen() {
               <T bold style={{ flex: 1, textAlign: 'right' }}>{m.away_name}</T>
             </View>
             <Muted>{fmt(m.starts_at)} · {m.venue_name ?? 'teren nije određen'}</Muted>
-            {canScore && m.status !== 'finished' && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><T style={{ color: p.accent }}>Dodirni za unos rezultata</T><Icon name="arrowRight" size={16} color={p.accent} /></View>}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Icon name="ball" size={16} color={p.accent} />
+              <T style={{ color: p.accent }}>Dodirni za tijek utakmice i statistiku</T>
+            </View>
+            {canScore && m.status !== 'finished' && (
+              <Btn kind="ghost" title="Unos rezultata" onPress={() => nav.navigate('Result', { match: m })} />
+            )}
           </Card>
         </Pressable>
       ))}
