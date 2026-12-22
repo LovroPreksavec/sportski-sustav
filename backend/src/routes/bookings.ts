@@ -1,8 +1,8 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
-import { requireAuth, requireRole } from '../lib/auth.js';
+import { requireAuth } from '../lib/auth.js';
 import { toRange, parseRange } from '../lib/range.js';
 import { notifyFreedSlot } from '../lib/notify.js';
 import { findConflicts } from '../lib/scheduling.js';
@@ -50,7 +50,20 @@ bookings.post('/check', wrap(async (req, res) => {
   res.json(await findConflicts(pool, { venueId: b.venueId, start: new Date(b.startsAt), end: new Date(b.endsAt) }));
 }));
 
-bookings.post('/', requireRole('captain'), wrap(async (req, res) => {
+/**
+ * Rezervirati smije organizator i kapetan (za svoju ekipu); obični korisnik samo gleda raspored.
+ * Uz ulogu se priznaje i stvarno kapetanstvo nad ekipom (npr. sucu koji je prijavio svoju ekipu).
+ */
+const canBook: RequestHandler = (req, _res, next) => {
+  const { id, role } = req.user!;
+  if (role === 'organizer' || role === 'captain') return next();
+  pool.query('SELECT 1 FROM teams WHERE captain_id = $1 LIMIT 1', [id])
+    .then(({ rowCount }) => next(rowCount ? undefined
+      : new HttpError(403, 'Termin rezervira kapetan ekipe ili organizator. Prijavi ekipu na natjecanje ili zatraži ulogu od organizatora.', 'NOT_A_CAPTAIN')))
+    .catch(next);
+};
+
+bookings.post('/', canBook, wrap(async (req, res) => {
   const b = createBody.parse(req.body);
   const start = new Date(b.startsAt), end = new Date(b.endsAt);
   const hours = (+end - +start) / 3_600_000;

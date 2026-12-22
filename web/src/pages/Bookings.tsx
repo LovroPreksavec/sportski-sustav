@@ -3,6 +3,7 @@ import { del, get, post, type Booking, type Venue } from '../api';
 import { useAuth } from '../auth';
 import { ErrorBox, Loading } from '../components/ui';
 import { fromLocalInput, fmtTime, isoDay, toLocalInput, useLoad } from '../util';
+import { Icon } from '../components/Icon';
 
 const H0 = 7, H1 = 23, HOUR_PX = 44;
 
@@ -34,7 +35,7 @@ export default function Bookings() {
     const end = new Date(+start + form.minutes * 60000);
     try {
       await post('/bookings', { venueId: vid, startsAt: start.toISOString(), endsAt: end.toISOString(), title: form.title || undefined });
-      setMsg({ type: 'info', text: 'Rezervirano! ✅' });
+      setMsg({ type: 'info', text: 'Rezervirano!' });
       list.reload();
     } catch (err) { setMsg({ type: 'error', text: (err as Error).message }); }
   }
@@ -45,7 +46,7 @@ export default function Bookings() {
 
   const days = Array.from({ length: 7 }, (_, i) => new Date(+weekStart + i * 86400000));
   const canCancel = (b: Booking) => !b.matchId && (user?.role === 'organizer' || b.userId === user?.id);
-  const canBook = user?.role !== 'referee';
+  const canBook = user?.role === 'organizer' || user?.role === 'captain';   // obični korisnik i sudac samo gledaju raspored
 
   if (venues.loading) return <Loading />;
   return (
@@ -67,6 +68,9 @@ export default function Bookings() {
         </div>
       </div>
 
+      {!canBook && (
+        <p className="muted">Raspored je ovdje samo za pregled. Termine rezervira kapetan ekipe ili organizator.</p>
+      )}
       {canBook && (
         <form className="card" onSubmit={book}>
           <h2>Nova rezervacija</h2>
@@ -101,8 +105,8 @@ export default function Bookings() {
                   return (
                     <div key={b.id} className={`cal-ev ${b.matchId ? 'match' : ''}`} title={`${b.title} ${fmtTime(b.start)}–${fmtTime(b.end)}`}
                       style={{ top: ((s - dayStart) / 3600000) * HOUR_PX, height: Math.max(((e - s) / 3600000) * HOUR_PX - 2, 20) }}>
-                      <strong>{fmtTime(b.start)}</strong> {b.title} {b.checkedIn && '✔'}
-                      {canCancel(b) && <button className="link small" style={{ marginLeft: 4, color: 'var(--danger)' }} onClick={() => cancel(b)} aria-label="Otkaži">✕</button>}
+                      <strong>{fmtTime(b.start)}</strong> {b.title} {b.checkedIn && <Icon name="check" size={14} aria-label="Prijavljeno QR kodom" role="img" aria-hidden={false} />}
+                      {canCancel(b) && <button className="link small" style={{ marginLeft: 4, color: 'var(--danger)' }} onClick={() => cancel(b)} aria-label="Otkaži"><Icon name="close" size={14} /></button>}
                     </div>
                   );
                 })}
@@ -111,7 +115,7 @@ export default function Bookings() {
           );
         })}
       </div>
-      <p className="small muted">Zeleno = utakmica lige · plavo = rezervacija · ✔ = ekipa se prijavila QR kodom.</p>
+      <p className="small muted">Zeleno = utakmica lige · plavo = rezervacija · <Icon name="check" size={14} /> = ekipa se prijavila QR kodom.</p>
     </div>
   );
 }

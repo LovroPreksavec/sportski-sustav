@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -6,14 +7,19 @@ import { errorHandler } from './lib/errors.js';
 import { auth, users } from './routes/auth.js';
 import { venues } from './routes/venues.js';
 import { bookings, watches, checkin } from './routes/bookings.js';
-import { teams, leagues, matches } from './routes/leagues.js';
+import { teams, leagues, matches, series } from './routes/leagues.js';
+import { players } from './routes/players.js';
+import { applications } from './routes/applications.js';
+import { matchEvents, leagueStats, playerStatsRouter } from './routes/events.js';
 import { results } from './routes/results.js';
 import { equipment, damage } from './routes/equipment.js';
 import { pool } from './db.js';
 
 export function createApp() {
   const app = express();
-  app.use(helmet());
+  if (config.trustProxy) app.set('trust proxy', /^\d+$/.test(config.trustProxy) ? Number(config.trustProxy) : config.trustProxy);
+  // upgrade-insecure-requests isključen: inače web poslužen preko http://localhost:4100 ne bi učitao vlastite datoteke.
+  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '200kb' }));
 
@@ -30,12 +36,28 @@ export function createApp() {
   api.use('/watches', watches);
   api.use('/checkin', checkin);
   api.use('/teams', teams);
+  api.use('/teams', players);      // /teams/:id (prikaz ekipe), igrači i formacija
   api.use('/leagues', leagues);
+  api.use('/leagues', leagueStats);   // /leagues/:id/scorers (strijelci natjecanja)
+  api.use('/series', series);         // ciklusi natjecanja (izdanja po sezonama)
   api.use('/matches', matches);
+  api.use('/matches', matchEvents);   // tijek utakmice: golovi i asistencije
+  api.use('/players', playerStatsRouter);  // /players/:id/stats (učinak kroz godine)
+  api.use('/applications', applications);   // prijave ekipa na natjecanje
   api.use('/', results);          // /matches/:id/result i /sync/results (sudac)
   api.use('/equipment', equipment);
   api.use('/damage-reports', damage);
   app.use('/api', api);
+
+  if (config.webDist) {
+    const root = path.resolve(config.webDist);
+    app.use(express.static(root, { index: false, maxAge: '1h' }));
+    // SPA: svaka GET ruta izvan /api vraća index.html (React Router rješava ostalo).
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+      res.set('Cache-Control', 'no-cache').sendFile(path.join(root, 'index.html'));
+    });
+  }
 
   app.use((_req, res) => res.status(404).json({ error: 'Ruta ne postoji.' }));
   app.use(errorHandler);

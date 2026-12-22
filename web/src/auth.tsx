@@ -4,7 +4,11 @@ import { get, post, setToken, setUnauthorizedHandler, type User } from './api';
 interface AuthState {
   user: User | null; loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, name: string, password: string) => Promise<void>;
+  register: (email: string, name: string, password: string) => Promise<{ email: string }>;
+  /** Prijava gotovim tokenom (npr. nakon potvrde emaila). */
+  acceptSession: (r: { token: string; user: User }) => void;
+  /** Osvježi prijavljenog korisnika (npr. nakon promjene postavki). */
+  setCurrentUser: (u: User) => void;
   logout: () => void;
 }
 const Ctx = createContext<AuthState>(null!);
@@ -26,7 +30,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{
       user, loading, logout,
       login: async (email, password) => finish(await post('/auth/login', { email, password })),
-      register: async (email, name, password) => finish(await post('/auth/register', { email, name, password })),
+      register: (email, name, password) => post('/auth/register', { email, name, password }),
+      acceptSession: finish,
+      setCurrentUser: setUser,
     }}>{children}</Ctx.Provider>
   );
 }
