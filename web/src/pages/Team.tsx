@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { del, get, patch, post, put, type Player, type Position, type TeamDetail } from '../api';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -116,7 +116,7 @@ export default function Team() {
             </form>
             <p className="small muted">
               Pozicija igrača određuje formaciju: broj igrača u obrani, veznom redu i napadu daje zapis poput 4-3-3.
-              Igrači izvan prve postave se ne broje.
+              Igrači izvan prve postave se ne broje. Ime igrača otvara njegovu statistiku (golovi i asistencije) kroz godine.
             </p>
             <QuickLineup team={t} onSaved={team.reload} onError={setError} />
           </>
@@ -133,7 +133,7 @@ function PlayerRow({ player, canManage, onChange, onRemove }: {
   return (
     <tr>
       <td className="num">{player.shirtNumber ?? '—'}</td>
-      <td><strong>{player.name}</strong></td>
+      <td><Link to={`/igraci/${player.id}`} title="Statistika kroz godine"><strong>{player.name}</strong></Link></td>
       <td>
         {canManage ? (
           <select value={player.position} onChange={(e) => onChange({ position: e.target.value })} aria-label={`Pozicija – ${player.name}`}>

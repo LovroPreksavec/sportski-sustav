@@ -1,14 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { ApiError, del, get, post, put, type League, type LeagueFees, type Match, type Standing, type Team, type Venue } from '../api';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ApiError, del, get, post, put, type League, type LeagueFees, type LeagueScorers, type Match, type Series, type Standing, type Team, type Venue } from '../api';
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading, Modal, StatusBadge } from '../components/ui';
-import { fmtDateTime, fmtMoney, fromLocalInput, teamFormat, toLocalInput, useLoad } from '../util';
+import { fmtDateTime, fmtMoney, fromLocalInput, seasonLabel, teamFormat, toLocalInput, useLoad } from '../util';
 import { Icon } from '../components/Icon';
 import ApplyTeam from '../components/ApplyTeam';
 import Applications from '../components/Applications';
+import MatchEvents from '../components/MatchEvents';
 
-type Tab = 'tablica' | 'utakmice' | 'prijave' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
+type Tab = 'tablica' | 'utakmice' | 'strijelci' | 'prijave' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
+/** Imena strijelaca po utakmici (matchId -> ekipe), za prikaz uz rezultat. */
+type MatchScorers = Record<string, { home: string[]; away: string[] }>;
 interface Issue { issue: 'unscheduled' | 'overdue' | 'venue_inactive'; match: Match }
 interface Conflict { kind: string; message: string }
 interface Ref { id: string; name: string }
@@ -27,7 +30,7 @@ export default function LeagueDetail() {
   // Prijave su otvorene dok raspored nije generiran i natjecanje nije završeno.
   const applicationsOpen = (l.match_count ?? 0) === 0 && l.status !== 'finished';
 
-  const tabs: [Tab, string][] = [['tablica', 'Tablica'], ['utakmice', 'Utakmice'],
+  const tabs: [Tab, string][] = [['tablica', 'Tablica'], ['utakmice', 'Utakmice'], ['strijelci', 'Strijelci'],
     ...(org ? [['prijave', 'Prijave'], ['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : [])];
 
   async function remove() {
@@ -38,8 +41,16 @@ export default function LeagueDetail() {
   return (
     <div className="stack">
       <div className="row between">
-        <div><h1>{l.name}</h1><div className="muted">{l.sport} · format ekipe {teamFormat(l)} · bodovanje {l.points_win}-{l.points_draw}-{l.points_loss} · {l.rounds === 2 ? 'dvokružni' : 'jednokružni'} sustav</div>
-          {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi{l.fee_note ? ` · ${l.fee_note}` : ''}</div>}</div>
+        <div><h1>{l.name}</h1><div className="muted">{l.sport} · sezona {seasonLabel(l)} · format ekipe {teamFormat(l)} · bodovanje {l.points_win}-{l.points_draw}-{l.points_loss} · {l.rounds === 2 ? 'dvokružni' : 'jednokružni'} sustav</div>
+          {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi{l.fee_note ? ` · ${l.fee_note}` : ''}</div>}
+          {(l.editions?.length ?? 0) > 1 && (
+            <div className="row small" style={{ gap: '.4rem', marginTop: '.3rem' }}>
+              <Icon name="trophy" size={14} /> <span className="muted">{l.series_name}:</span>
+              {l.editions!.map((e) => (e.id === l.id
+                ? <span key={e.id} className="badge ok">{e.season_label ?? e.season}</span>
+                : <Link key={e.id} to={`/lige/${e.id}`} className="badge">{e.season_label ?? e.season}</Link>))}
+            </div>
+          )}</div>
         <div className="row">
           {!org && (applicationsOpen
             ? <button className="primary" onClick={() => setApplying(true)}><Icon name="users" size={16} /> Prijavi ekipu</button>
@@ -54,6 +65,7 @@ export default function LeagueDetail() {
       </div>
       {tab === 'tablica' && <StandingsTab id={l.id} />}
       {tab === 'utakmice' && <MatchesTab league={l} org={org} />}
+      {tab === 'strijelci' && <ScorersTab id={l.id} />}
       {tab === 'prijave' && <Applications league={l} onChange={league.reload} />}
       {tab === 'ekipe' && <TeamsTab league={l} onChange={league.reload} />}
       {tab === 'raspored' && <ScheduleTab league={l} onChange={league.reload} />}
@@ -88,11 +100,17 @@ function StandingsTab({ id }: { id: string }) {
 }
 
 function MatchesTab({ league, org }: { league: League; org: boolean }) {
-  const m = useLoad(() => get<Match[]>(`/leagues/${league.id}/matches`), [league.id], 10000);
+  // Uz raspored stižu i imena strijelaca, pa se uz rezultat odmah vidi tko je zabio.
+  const m = useLoad(() => Promise.all([
+    get<Match[]>(`/leagues/${league.id}/matches`),
+    get<MatchScorers>(`/leagues/${league.id}/events`),
+  ]), [league.id], 10000);
   const [edit, setEdit] = useState<Match | null>(null);
+  const [flow, setFlow] = useState<Match | null>(null);
   if (m.loading) return <Loading />;
-  if (!m.data?.length) return <Empty>Raspored još nije generiran.</Empty>;
-  const rounds = [...new Set(m.data.map((x) => x.round))];
+  const [matches, scorers] = m.data ?? [[], {}];
+  if (!matches.length) return <Empty>Raspored još nije generiran.</Empty>;
+  const rounds = [...new Set(matches.map((x) => x.round))];
   return (
     <div className="stack">
       <ErrorBox msg={m.error} />
@@ -100,21 +118,76 @@ function MatchesTab({ league, org }: { league: League; org: boolean }) {
         <div className="card" key={r}>
           <h3>{r}. kolo</h3>
           <div className="table-wrap"><table><tbody>
-            {m.data!.filter((x) => x.round === r).map((x) => (
-              <tr key={x.id}>
-                <td className="muted">{fmtDateTime(x.starts_at)}</td>
-                <td><strong>{x.home_name}</strong> – <strong>{x.away_name}</strong></td>
-                <td className="num">{x.home_score !== null ? `${x.home_score} : ${x.away_score}` : ''}</td>
-                <td className="muted hide-sm">{x.venue_name ?? '—'}</td>
-                <td className="muted hide-sm">{x.referee_name ?? 'bez suca'}</td>
-                <td><StatusBadge status={x.status} /></td>
-                {org && <td><button className="sm" onClick={() => setEdit(x)} disabled={x.status === 'finished'}>Termin</button></td>}
-              </tr>
-            ))}
+            {matches.filter((x) => x.round === r).map((x) => {
+              const sc = scorers[x.id];
+              return (
+                <tr key={x.id}>
+                  <td className="muted">{fmtDateTime(x.starts_at)}</td>
+                  <td>
+                    <strong>{x.home_name}</strong> – <strong>{x.away_name}</strong>
+                    {sc && (sc.home.length > 0 || sc.away.length > 0) && (
+                      <div className="scorers">
+                        <Icon name="ball" size={14} />
+                        <span>{[sc.home.join(', '), sc.away.join(', ')].filter(Boolean).join(' · ')}</span>
+                      </div>
+                    )}
+                  </td>
+                  <td className="num">{x.home_score !== null ? `${x.home_score} : ${x.away_score}` : ''}</td>
+                  <td className="muted hide-sm">{x.venue_name ?? '—'}</td>
+                  <td className="muted hide-sm">{x.referee_name ?? 'bez suca'}</td>
+                  <td><StatusBadge status={x.status} /></td>
+                  <td><button className="sm" onClick={() => setFlow(x)} title="Tijek utakmice i statistika">
+                    <Icon name="ball" size={14} /> Tijek</button></td>
+                  {org && <td><button className="sm" onClick={() => setEdit(x)} disabled={x.status === 'finished'}>Termin</button></td>}
+                </tr>
+              );
+            })}
           </tbody></table></div>
         </div>
       ))}
       {edit && <SlotModal match={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); m.reload(); }} />}
+      {flow && <MatchEvents matchId={flow.id} onClose={() => setFlow(null)} onChanged={m.reload} />}
+    </div>
+  );
+}
+
+/**
+ * Strijelci i asistenti natjecanja – zbroj onoga što je zabilježeno u tijeku utakmica.
+ * Ime igrača vodi na njegovu statistiku kroz godine.
+ */
+function ScorersTab({ id }: { id: string }) {
+  const q = useLoad(() => get<LeagueScorers>(`/leagues/${id}/scorers`), [id], 15000);
+  if (q.loading) return <Loading />;
+  if (!q.data) return <ErrorBox msg={q.error} />;
+  const d = q.data;
+  if (!d.rows.length) return <Empty>Još nije zabilježen nijedan gol. Golove unosi organizator u kartici „Utakmice" → „Tijek".</Empty>;
+  return (
+    <div className="card table-wrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>Igrač</th><th className="hide-sm">Ekipa</th>
+          <th className="num" title="Utakmica s učinkom">U</th>
+          <th className="num"><Icon name="ball" size={14} /> Golovi</th>
+          {d.trackAssists && <th className="num"><Icon name="assist" size={14} /> Asist.</th>}
+          <th className="num" title="Autogolovi">ag</th>
+        </tr></thead>
+        <tbody>
+          {d.rows.map((r, i) => (
+            <tr key={r.playerId}>
+              <td>{i + 1}</td>
+              <td><Link to={`/igraci/${r.playerId}`}><strong>{r.shirtNumber ? `${r.shirtNumber}. ` : ''}{r.playerName}</strong></Link></td>
+              <td className="muted hide-sm">{r.teamName ?? '—'}</td>
+              <td className="num">{r.matches}</td>
+              <td className="num"><strong>{r.goals}</strong></td>
+              {d.trackAssists && <td className="num">{r.assists}</td>}
+              <td className="num">{r.ownGoals || ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="small muted">
+        „U" je broj utakmica u kojima je igrač zabio ili asistirao. Autogol se ne broji kao postignuti pogodak.
+      </p>
     </div>
   );
 }
@@ -209,6 +282,74 @@ function FormatCard({ league, onChange }: { league: League; onChange: () => void
   );
 }
 
+const NEW_SERIES = '__novi__';
+
+/**
+ * Sezona i ciklus turnira.
+ *
+ * Turnir koji se održava svake godine ima po jedno izdanje (ligu) u svakoj sezoni. Kad su izdanja
+ * vezana na isti ciklus, statistika igrača se čita kroz godine, a prošlogodišnji turnir se jasno
+ * razlikuje od ovogodišnjeg.
+ */
+function SeasonCard({ league, onChange }: { league: League; onChange: () => void }) {
+  const all = useLoad(() => get<Series[]>('/series'), []);
+  const [f, setF] = useState({
+    seriesId: league.series_id ?? '', seriesName: '',
+    season: league.season, seasonLabel: league.season_label ?? '', trackAssists: league.track_assists,
+  });
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const creating = f.seriesId === NEW_SERIES;
+
+  async function save(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(''); setMsg('');
+    try {
+      await put(`/leagues/${league.id}/season`, {
+        seriesId: creating || !f.seriesId ? null : f.seriesId,
+        seriesName: creating ? f.seriesName.trim() : null,
+        season: f.season, seasonLabel: f.seasonLabel.trim() || null, trackAssists: f.trackAssists,
+      });
+      setMsg('Sezona je spremljena.'); onChange(); all.reload();
+    } catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <form className="card stack" onSubmit={save}>
+      <h3><Icon name="trophy" /> Sezona i ciklus turnira</h3>
+      <p className="muted small">
+        Godišnji turniri imaju po jedno izdanje u svakoj sezoni. Veži izdanja na isti ciklus
+        i statistika igrača se prikazuje kroz godine, a prošlogodišnji rezultati ostaju odvojeni od ovogodišnjih.
+      </p>
+      <div className="form-grid">
+        <label>Ciklus turnira
+          <select value={f.seriesId} onChange={(e) => setF({ ...f, seriesId: e.target.value })}>
+            <option value="">— samostalno natjecanje —</option>
+            {all.data?.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.editions.length} izdanja)</option>)}
+            <option value={NEW_SERIES}>+ novi ciklus…</option>
+          </select>
+        </label>
+        {creating && (
+          <label>Naziv ciklusa<input value={f.seriesName} minLength={2} maxLength={100} required placeholder="npr. Školska liga"
+            onChange={(e) => setF({ ...f, seriesName: e.target.value })} /></label>
+        )}
+        <label>Sezona (godina)<input type="number" min={1900} max={2200} value={f.season}
+          onChange={(e) => setF({ ...f, season: +e.target.value })} /></label>
+        <label>Oznaka sezone<input value={f.seasonLabel} maxLength={20} placeholder="npr. 2026/27"
+          onChange={(e) => setF({ ...f, seasonLabel: e.target.value })} /></label>
+        <label className="check" style={{ alignSelf: 'center' }}>
+          <input type="checkbox" checked={f.trackAssists} onChange={(e) => setF({ ...f, trackAssists: e.target.checked })} />
+          <span>Bilježi asistencije</span>
+        </label>
+        <button className="primary" disabled={busy}>Spremi sezonu</button>
+      </div>
+      {msg && <div className="alert info">{msg}</div>}
+      <ErrorBox msg={error} />
+    </form>
+  );
+}
+
 function TeamsTab({ league, onChange }: { league: League; onChange: () => void }) {
   const all = useLoad(() => get<Team[]>('/teams'), []);
   const [sel, setSel] = useState<Set<string>>(new Set(league.teams?.map((t) => t.id)));
@@ -231,6 +372,7 @@ function TeamsTab({ league, onChange }: { league: League; onChange: () => void }
   if (all.loading) return <Loading />;
   return (
     <div className="stack">
+      <SeasonCard league={league} onChange={onChange} />
       <FormatCard league={league} onChange={onChange} />
       <div className="card stack">
       <p className="muted">Odaberite ekipe u ligi, spremite, pa generirajte parove (round-robin). Ekipe se mogu i same prijaviti (kartica „Prijave").</p>

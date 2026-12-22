@@ -221,3 +221,18 @@ label.check input { width: auto; }
 }
 .jersey .nm { font-size: .72rem; line-height: 1.15; overflow-wrap: anywhere; }
 .formation-label { font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
+
+/* Tijek utakmice: golovi po minutama. */
+.timeline { list-style: none; display: grid; gap: .1rem; }
+.timeline li { display: flex; align-items: center; gap: .6rem; padding: .45rem .2rem; border-bottom: 1px solid var(--border); }
+.timeline li:last-child { border-bottom: none; }
+.timeline .icon { color: var(--accent); flex: none; }
+.timeline .min { width: 2.6rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; font-weight: 700; }
+.timeline .grow .icon { color: var(--muted); }
+/* Poveznica u obliku značke (npr. prijelaz na prošlogodišnje izdanje turnira). */
+a.badge { text-decoration: none; }
+a.badge:hover { background: var(--accent-soft); color: var(--accent); }
+/* Strijelci uz redak utakmice (ikona + imena). */
+.scorers { display: flex; gap: .35rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
+.scorers .icon { color: var(--accent); align-self: center; }
+.scorers span { overflow-wrap: anywhere; }

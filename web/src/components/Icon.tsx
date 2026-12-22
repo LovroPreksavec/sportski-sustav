@@ -23,6 +23,10 @@ const PATHS = {
   coins: <><ellipse cx="9" cy="6" rx="6.5" ry="3" /><path d="M2.5 6v5c0 1.7 2.9 3 6.5 3s6.5-1.3 6.5-3V6" /><path d="M2.5 11v5c0 1.7 2.9 3 6.5 3 1 0 2-.1 2.8-.3" /><circle cx="17" cy="16" r="4.5" /><path d="M17 14v4M15.6 15.2h2.1M16.3 16.8h2" /></>,
   bell: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
   logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5M21 12H9" /></>,
+  // Tijek utakmice: gol, asistencija i tablica učinka.
+  ball: <><circle cx="12" cy="12" r="9" /><path d="m12 7.2 4.4 3.2-1.7 5.2H9.3L7.6 10.4z" /><path d="M12 3v4.2M3.3 9.4l4.3 1M20.7 9.4l-4.3 1M6.7 19.7l2.6-4.1M17.3 19.7l-2.6-4.1" /></>,
+  assist: <><circle cx="17.5" cy="16.5" r="3.5" /><path d="M4 6.5c0 6 4.4 9.3 9.8 10" /><path d="M4 11.5v-5h5" /></>,
+  chart: <><path d="M4 4v16h16" /><path d="M8 17v-5M12.5 17V8M17 17v-7" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -1,24 +1,36 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { get, post, type League } from '../api';
+import { get, post, type League, type Series } from '../api';
 import { useAuth } from '../auth';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { fmtMoney, teamFormat, useLoad } from '../util';
 
+const NEW_SERIES = '__novi__';
+
 export default function Leagues() {
   const { user } = useAuth();
   const nav = useNavigate();
   const leagues = useLoad(() => get<League[]>('/leagues'), []);
+  const series = useLoad(() => get<Series[]>('/series'), []);
   const [f, setF] = useState({ name: '', sport: 'nogomet', pointsWin: 3, pointsDraw: 1, pointsLoss: 0, rounds: 1,
     outfieldPlayers: 10, hasGoalkeeper: true,
+    seriesId: '', seriesName: '', season: new Date().getFullYear(), seasonLabel: '', trackAssists: true,
     feeEnabled: false, feeAmount: 0, feeCurrency: 'EUR', feeNote: '' });
   const [error, setError] = useState('');
+  const creatingSeries = f.seriesId === NEW_SERIES;
 
   async function create(e: FormEvent) {
     e.preventDefault(); setError('');
-    try { const l = await post<League>('/leagues', f); nav(`/lige/${l.id}`); }
-    catch (err) { setError((err as Error).message); }
+    try {
+      const l = await post<League>('/leagues', {
+        ...f,
+        seriesId: creatingSeries || !f.seriesId ? null : f.seriesId,
+        seriesName: creatingSeries ? f.seriesName.trim() : null,
+        seasonLabel: f.seasonLabel.trim() || null,
+      });
+      nav(`/lige/${l.id}`);
+    } catch (err) { setError((err as Error).message); }
   }
 
   return (
@@ -53,6 +65,31 @@ export default function Leagues() {
             Format ekipe kaže koliko igrača ide u prvu postavu, pa ekipe mogu složiti formaciju
             (npr. {f.outfieldPlayers === 5 ? '2-1-2 za format 5+1' : '4-3-3 za format 10+1'}).
           </p>
+          <div className="form-grid">
+            <label>Ciklus turnira
+              <select value={f.seriesId} onChange={(e) => setF({ ...f, seriesId: e.target.value })}>
+                <option value="">— samostalno natjecanje —</option>
+                {series.data?.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.editions.length} izdanja)</option>)}
+                <option value={NEW_SERIES}>+ novi ciklus…</option>
+              </select>
+            </label>
+            {creatingSeries && (
+              <label>Naziv ciklusa<input value={f.seriesName} minLength={2} maxLength={100} required placeholder="npr. Školska liga"
+                onChange={(e) => setF({ ...f, seriesName: e.target.value })} /></label>
+            )}
+            <label>Sezona (godina)<input type="number" min={1900} max={2200} value={f.season}
+              onChange={(e) => setF({ ...f, season: +e.target.value })} /></label>
+            <label>Oznaka sezone<input value={f.seasonLabel} maxLength={20} placeholder="npr. 2026/27"
+              onChange={(e) => setF({ ...f, seasonLabel: e.target.value })} /></label>
+            <label className="check" style={{ alignSelf: 'center' }}>
+              <input type="checkbox" checked={f.trackAssists} onChange={(e) => setF({ ...f, trackAssists: e.target.checked })} />
+              <span>Bilježi asistencije</span>
+            </label>
+          </div>
+          <p className="small muted">
+            Turnir koji se ponavlja svake godine veži na isti ciklus i upiši sezonu – tako se prošlogodišnje izdanje
+            razlikuje od novog, a statistika igrača se može pratiti kroz godine.
+          </p>
           <label className="check">
             <input type="checkbox" checked={f.feeEnabled} onChange={(e) => setF({ ...f, feeEnabled: e.target.checked })} />
             <span>Naplaćuje se kotizacija</span>
@@ -76,7 +113,8 @@ export default function Leagues() {
           {leagues.data.map((l) => (
             <Link key={l.id} to={`/lige/${l.id}`} className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
               <div className="row between"><h2>{l.name}</h2><span className={`badge ${l.status === 'active' ? 'ok' : ''}`}>{l.status === 'active' ? 'U tijeku' : l.status === 'draft' ? 'Priprema' : 'Završena'}</span></div>
-              <div className="muted">{l.sport} · format {teamFormat(l)} · {l.team_count} ekipa · {l.match_count} utakmica</div>
+              <div className="muted">{l.sport} · sezona {l.season_label ?? l.season} · format {teamFormat(l)} · {l.team_count} ekipa · {l.match_count} utakmica</div>
+              {l.series_name && <div className="small muted"><Icon name="trophy" size={14} /> {l.series_name}</div>}
               <div className="small muted">Bodovanje {l.points_win}-{l.points_draw}-{l.points_loss}</div>
               {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi</div>}
             </Link>

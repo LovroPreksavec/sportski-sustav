@@ -38,6 +38,13 @@ export const SEVERITY: Record<string, string> = { minor: 'Manje', major: 'Ozbilj
 /** Linije u koje se slažu igrači; iz njih se čita formacija (vratar nije njezin dio). */
 export const POSITION_LABEL: Record<string, string> = { GK: 'Vratar', DEF: 'Obrana', MID: 'Vezni red', FWD: 'Napad' };
 export const POSITION_SHORT: Record<string, string> = { GK: 'VR', DEF: 'OBR', MID: 'VEZ', FWD: 'NAP' };
+/**
+ * Oznaka sezone: "2026/27" ako je upisana, inače godina.
+ * Izdanja istog turnira razlikuju se upravo po njoj.
+ */
+export const seasonLabel = (s: { season: number; seasonLabel?: string | null; season_label?: string | null }) =>
+  s.seasonLabel ?? s.season_label ?? String(s.season);
+
 /** Format ekipe iz postavki lige, npr. 10+1. */
 export const teamFormat = (l: { outfield_players: number; has_goalkeeper: boolean }) =>
   `${l.outfield_players}+${l.has_goalkeeper ? 1 : 0}`;
