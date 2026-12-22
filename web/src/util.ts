@@ -45,6 +45,34 @@ export const POSITION_SHORT: Record<string, string> = { GK: 'VR', DEF: 'OBR', MI
 export const seasonLabel = (s: { season: number; seasonLabel?: string | null; season_label?: string | null }) =>
   s.seasonLabel ?? s.season_label ?? String(s.season);
 
+/**
+ * Ime ekipe u utakmici. U eliminaciji se ekipa često još ne zna, pa umjesto imena stoji
+ * odakle stiže: pobjednik ranije utakmice ili mjesto s tablice ligaške faze.
+ */
+export const sideName = (
+  m: { home_name?: string | null; away_name?: string | null; home_seed?: number | null; away_seed?: number | null },
+  side: 'home' | 'away',
+) => m[`${side}_name`] ?? (m[`${side}_seed`] ? `${m[`${side}_seed`]}. s tablice` : 'još se ne zna');
+
+/** Način igranja turnira, za prikaz. */
+export const FORMAT_LABEL: Record<string, string> = {
+  league: 'Liga', knockout: 'Eliminacija', hybrid: 'Liga + eliminacija',
+};
+export const FORMAT_HINT: Record<string, string> = {
+  league: 'Svatko igra protiv svakoga; pobjednik je prvi na tablici.',
+  knockout: 'Tko izgubi, ispada. Gubitnici polufinala mogu igrati za 3. mjesto.',
+  hybrid: 'Velika ligaška faza u kojoj svaka ekipa odigra zadani broj utakmica, a najbolji prelaze u eliminaciju.',
+};
+/** Preglednost turnira, za prikaz. */
+export const VISIBILITY_LABEL: Record<string, string> = {
+  public: 'Javno', private: 'Privatno', link: 'Preko poveznice',
+};
+export const VISIBILITY_HINT: Record<string, string> = {
+  public: 'Turnir je na popisu i vidi ga svatko.',
+  private: 'Vide ga samo voditelj i sudionici (kapetani prijavljenih ekipa, prijavitelji i suci).',
+  link: 'Nije na popisu, ali ga otvara svatko tko ima poveznicu.',
+};
+
 /** Format ekipe iz postavki lige, npr. 10+1. */
 export const teamFormat = (l: { outfield_players: number; has_goalkeeper: boolean }) =>
   `${l.outfield_players}+${l.has_goalkeeper ? 1 : 0}`;

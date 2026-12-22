@@ -27,6 +27,10 @@ const PATHS = {
   ball: <><circle cx="12" cy="12" r="9" /><path d="m12 7.2 4.4 3.2-1.7 5.2H9.3L7.6 10.4z" /><path d="M12 3v4.2M3.3 9.4l4.3 1M20.7 9.4l-4.3 1M6.7 19.7l2.6-4.1M17.3 19.7l-2.6-4.1" /></>,
   assist: <><circle cx="17.5" cy="16.5" r="3.5" /><path d="M4 6.5c0 6 4.4 9.3 9.8 10" /><path d="M4 11.5v-5h5" /></>,
   chart: <><path d="M4 4v16h16" /><path d="M8 17v-5M12.5 17V8M17 17v-7" /></>,
+  // Formati i preglednost turnira: ždrijeb, poveznica, lokot.
+  bracket: <><path d="M3 5h4a2 2 0 0 1 2 2v10a2 2 0 0 0 2 2h2" /><path d="M3 19h4" /><path d="M13 12h3M16 12h5" /><circle cx="19.5" cy="12" r="1.5" /></>,
+  link: <><path d="M10 13a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11.2 6" /><path d="M14 11a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7L12.8 18" /></>,
+  lock: <><rect x="4.5" y="10" width="15" height="10.5" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v3" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

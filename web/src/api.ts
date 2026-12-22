@@ -14,13 +14,27 @@ export const setToken = (t: string | null) => {
 };
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
 
+/**
+ * Token iz poveznice na turnir koji se dijeli („preglednost: preko poveznice").
+ * Drži se do kraja sesije preglednika i sam se dodaje zahtjevima za natjecanja i utakmice.
+ */
+let shareToken: string | null = sessionStorage.getItem('shareToken');
+export const setShareToken = (t: string | null) => {
+  shareToken = t;
+  if (t) sessionStorage.setItem('shareToken', t); else sessionStorage.removeItem('shareToken');
+};
+const withShare = (path: string) => {
+  if (!shareToken || path.includes('token=') || !/^\/(leagues|matches|players)\b/.test(path)) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}token=${encodeURIComponent(shareToken)}`;
+};
+
 export class ApiError extends Error {
   status: number; code?: string;
   constructor(status: number, message: string, code?: string) { super(message); this.status = status; this.code = code; }
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}/api${path}`, {
+  const res = await fetch(`${BASE}/api${withShare(path)}`, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -67,9 +81,21 @@ export async function download(path: string, filename: string): Promise<void> {
 export interface Venue { id: string; name: string; kind: string; location: string | null; active: boolean; qr_token?: string }
 export interface Team { id: string; name: string; captain_id: string | null; captain_name: string | null; player_count?: number }
 export interface LeagueEdition { id: string; name: string; season: number; season_label: string | null; status: string }
+/** Način igranja turnira. */
+export type LeagueFormat = 'league' | 'knockout' | 'hybrid';
+/** Tko smije vidjeti turnir. */
+export type Visibility = 'public' | 'private' | 'link';
 export interface League {
   id: string; name: string; sport: string; points_win: number; points_draw: number; points_loss: number;
   rounds: 1 | 2; status: string; team_count?: number; match_count?: number; teams?: { id: string; name: string }[];
+  /** Turnir vodi onaj tko ga je napravio; globalni organizator vodi sve. */
+  owner_id: string | null; owner_name?: string | null; can_manage?: boolean;
+  /** Vidi ga samo voditelj – iz njega se slaže poveznica za dijeljenje. */
+  share_token?: string;
+  visibility: Visibility;
+  format: LeagueFormat; third_place: boolean; league_matches: number | null; knockout_teams: number | null;
+  /** Koliko utakmica ligaške faze još nije odigrano (stiže uz detalje). */
+  league_open?: number;
   /** Format ekipe: igrači u polju + vratar (10+1, 5+1, 5+0…). */
   outfield_players: number; has_goalkeeper: boolean;
   /** Kotizacija je opcionalna; fee_amount stiže iz baze kao numeric (string). */
@@ -96,11 +122,38 @@ export interface LeagueFees {
 }
 export interface Match {
   id: string; league_id: string; league_name: string; round: number;
-  home_team_id: string; home_name: string; away_team_id: string; away_name: string;
+  /** U eliminaciji se ekipa zna tek kad prethodna utakmica završi. */
+  home_team_id: string | null; home_name: string | null; away_team_id: string | null; away_name: string | null;
   venue_id: string | null; venue_name: string | null; referee_id: string | null; referee_name: string | null;
   starts_at: string | null; ends_at: string | null; status: 'scheduled' | 'live' | 'finished';
   home_score: number | null; away_score: number | null;
-  season?: number; season_label?: string | null; track_assists?: boolean;
+  home_pens?: number | null; away_pens?: number | null;
+  /** Mjesto u natjecanju: ligaška faza, eliminacija ili utakmica za 3. mjesto. */
+  phase?: 'league' | 'knockout' | 'third_place';
+  bracket_round?: number | null; slot?: number | null; label?: string | null;
+  home_seed?: number | null; away_seed?: number | null;
+  season?: number; season_label?: string | null; track_assists?: boolean; format?: LeagueFormat;
+}
+
+// ---- Ždrijeb eliminacije ----
+export interface BracketMatch {
+  id: string; round: number; bracketRound: number; slot: number; phase: 'knockout' | 'third_place';
+  label: string | null; status: 'scheduled' | 'live' | 'finished';
+  homeTeamId: string | null; homeName: string | null; awayTeamId: string | null; awayName: string | null;
+  homeSeed: number | null; awaySeed: number | null;
+  homeSourceId: string | null; awaySourceId: string | null;
+  homeSourceRole: string | null; awaySourceRole: string | null;
+  homeScore: number | null; awayScore: number | null; homePens: number | null; awayPens: number | null;
+  startsAt: string | null; venueName: string | null;
+  winnerTeamId: string | null;
+  /** Odigrano, a pobjednika nema – treba upisati jedanaesterce. */
+  needsWinner: boolean;
+}
+export interface BracketView {
+  rounds: { bracketRound: number; label: string; matches: BracketMatch[] }[];
+  thirdPlace: BracketMatch | null;
+  champion: { teamId: string; name: string | null } | null;
+  thirdPlaceTeam: { teamId: string; name: string | null } | null;
 }
 export interface Standing {
   teamId: string; name: string; played: number; won: number; drawn: number; lost: number;
@@ -137,7 +190,8 @@ export interface MatchPlayerStat {
   playerId: string; playerName: string; shirtNumber: number | null;
   teamId: string; side: 'home' | 'away'; goals: number; assists: number; ownGoals: number;
 }
-export interface MatchSide { id: string; name: string; players: Player[] }
+/** Ekipa u utakmici; u eliminaciji se možda još ne zna tko igra. */
+export interface MatchSide { id: string | null; name: string | null; players: Player[] }
 export interface MatchEvents {
   match: Match; canEdit: boolean; trackAssists: boolean;
   events: MatchEvent[];

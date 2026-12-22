@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, get, post, type MatchEvents as MatchEventsData, type Player } from '../api';
 import { Empty, ErrorBox, Loading, Modal, StatusBadge } from './ui';
 import { Icon } from './Icon';
-import { useLoad } from '../util';
+import { sideName, useLoad } from '../util';
 
 type Tab = 'tijek' | 'statistika';
 
@@ -32,10 +32,12 @@ export default function MatchEvents({ matchId, onClose, onChanged }: {
     finally { setBusy(false); }
   }
 
-  const title = d ? `${d.teams.home.name} – ${d.teams.away.name}` : 'Tijek utakmice';
+  const title = d ? `${sideName(d.match, 'home')} – ${sideName(d.match, 'away')}` : 'Tijek utakmice';
   if (!d) return <Modal title={title} onClose={onClose}>{q.loading ? <Loading /> : <ErrorBox msg={q.error} />}</Modal>;
 
-  const teamName = (id: string) => (id === d.teams.home.id ? d.teams.home.name : d.teams.away.name);
+  const teamName = (id: string) => (id === d.teams.home.id ? d.teams.home.name : d.teams.away.name) ?? 'nepoznata ekipa';
+  // Dok se u eliminaciji ne zna tko igra, nema se što ni bilježiti.
+  const known = !!d.teams.home.id && !!d.teams.away.id;
   const ev = d.score.fromEvents;
 
   return (
@@ -94,7 +96,9 @@ export default function MatchEvents({ matchId, onClose, onChanged }: {
                 ))}
               </ul>
             )}
-            {d.canEdit && <GoalForm data={d} busy={busy} onAdd={(body) => run(() => post<MatchEventsData>(`/matches/${matchId}/events`, body))} />}
+            {d.canEdit && (known
+              ? <GoalForm data={d} busy={busy} onAdd={(body) => run(() => post<MatchEventsData>(`/matches/${matchId}/events`, body))} />
+              : <div className="alert info"><Icon name="bracket" /> Ekipe se znaju tek kad prethodno kolo završi.</div>)}
           </>
         ) : (
           !d.stats.length ? <Empty>Nema učinka za prikaz – prvo zabilježite golove.</Empty> : (
@@ -132,9 +136,13 @@ export default function MatchEvents({ matchId, onClose, onChanged }: {
 function GoalForm({ data, busy, onAdd }: {
   data: MatchEventsData; busy: boolean; onAdd: (body: Record<string, unknown>) => void;
 }) {
-  const [f, setF] = useState({ teamId: data.teams.home.id, own: false, playerId: '', assistPlayerId: '', minute: '' });
-  const side = (id: string) => (id === data.teams.home.id ? data.teams.home : data.teams.away);
-  const other = f.teamId === data.teams.home.id ? data.teams.away : data.teams.home;
+  // Obrazac se prikazuje tek kad se obje ekipe znaju (u eliminaciji par ovisi o ranijem kolu).
+  type Known = { id: string; name: string; players: Player[] };
+  const home = data.teams.home as Known;
+  const away = data.teams.away as Known;
+  const [f, setF] = useState({ teamId: home.id, own: false, playerId: '', assistPlayerId: '', minute: '' });
+  const side = (id: string) => (id === home.id ? home : away);
+  const other = f.teamId === home.id ? away : home;
   // Kod autogola strijelac dolazi iz protivničke ekipe, a asistencije nema.
   const scorers = (f.own ? other : side(f.teamId)).players;
   const assists = side(f.teamId).players.filter((p) => p.id !== f.playerId);
@@ -157,8 +165,8 @@ function GoalForm({ data, busy, onAdd }: {
       <div className="form-grid">
         <label>Gol za
           <select value={f.teamId} onChange={(e) => setF({ ...f, teamId: e.target.value, playerId: '', assistPlayerId: '' })}>
-            <option value={data.teams.home.id}>{data.teams.home.name}</option>
-            <option value={data.teams.away.id}>{data.teams.away.name}</option>
+            <option value={home.id}>{home.name}</option>
+            <option value={away.id}>{away.name}</option>
           </select>
         </label>
         <label>Strijelac{f.own && <span className="small muted"> ({other.name})</span>}

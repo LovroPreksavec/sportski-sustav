@@ -92,7 +92,10 @@ export default function Applications({ league, onChange }: { league: League; onC
   );
 }
 
-/** Prijave na početnoj: korisniku vlastite (uz povlačenje), organizatoru one koje čekaju odluku. */
+/**
+ * Prijave na početnoj: korisniku vlastite (uz povlačenje), organizatoru one koje čekaju odluku.
+ * Vlasniku turnira ovdje stižu i prijave na njegov turnir – njih rješava u samom turniru.
+ */
 export function MyApplications() {
   const { user } = useAuth();
   const org = user?.role === 'organizer';
@@ -107,7 +110,7 @@ export function MyApplications() {
 
   return (
     <div className="card">
-      <h2>{org ? 'Prijave ekipa koje čekaju odluku' : 'Moje prijave ekipa'}</h2>
+      <h2>{org ? 'Prijave ekipa koje čekaju odluku' : 'Prijave ekipa'}</h2>
       <ErrorBox msg={error} />
       <div className="table-wrap"><table>
         <thead><tr><th>Ekipa</th><th>Natjecanje</th><th>Stanje</th><th className="hide-sm">Prilog</th><th></th></tr></thead>
@@ -123,9 +126,9 @@ export function MyApplications() {
                 <td className="hide-sm">{a.document_name
                   ? <button className="sm" onClick={() => download(`/applications/${a.id}/document`, a.document_name!)}>{a.document_name}</button>
                   : <span className="small muted">—</span>}</td>
-                <td>{org
-                  ? <Link className="sm" to={`/lige/${a.league_id}`}>Pregledaj</Link>
-                  : a.status === 'pending' && <button className="sm danger" onClick={() => withdraw(a)}>Povuci</button>}</td>
+                <td>{a.applicant_id === user?.id
+                  ? a.status === 'pending' && <button className="sm danger" onClick={() => withdraw(a)}>Povuci</button>
+                  : <Link className="sm" to={`/lige/${a.league_id}`}>Pregledaj</Link>}</td>
               </tr>
             );
           })}

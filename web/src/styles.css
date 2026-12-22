@@ -236,3 +236,31 @@ a.badge:hover { background: var(--accent-soft); color: var(--accent); }
 .scorers { display: flex; gap: .35rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
 .scorers .icon { color: var(--accent); align-self: center; }
 .scorers span { overflow-wrap: anywhere; }
+
+/* --- Ždrijeb eliminacije --- */
+.bracket {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: .4rem;
+}
+.bracket-round {
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+  justify-content: space-around;
+  min-width: 15rem;
+  flex: 1;
+}
+.bracket-round h3 { margin: 0; text-transform: uppercase; letter-spacing: .04em; }
+.bracket-match {
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.bracket-match.needs-winner { border-color: var(--danger); }
+.bracket-match .num { font-variant-numeric: tabular-nums; }
