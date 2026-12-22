@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, tx } from '../db.js';
+import { pool, tx, type Queryable } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../lib/auth.js';
 import { roundRobin } from '../lib/fixtures.js';
@@ -53,10 +53,58 @@ const feeSettings = z.object({
   feeNote: z.string().max(300).nullish(),
 });
 
-const matchSelect = `
+/**
+ * Sezona i ciklus natjecanja.
+ *
+ * Turniri se ponavljaju svake godine: svako izdanje je zasebna liga, a izdanja istog turnira
+ * vezana su na isti ciklus (`seriesName`/`seriesId`) i razlikuju se sezonom. Tek tako se
+ * statistika igrača može prikazati kroz godine, a prošlogodišnji turnir razlikovati od novog.
+ */
+const seasonSettings = z.object({
+  seriesId: z.string().uuid().nullish(),
+  seriesName: z.string().min(2).max(100).nullish(),
+  season: z.number().int().min(1900).max(2200).default(new Date().getFullYear()),
+  seasonLabel: z.string().max(20).nullish(),       // npr. "2026/27" za natjecanja preko prijelaza godine
+  trackAssists: z.boolean().default(true),
+});
+
+/** Ciklus po imenu: postojeći se pronađe, novi nastaje. Bez imena i id-a liga nije ni u jednom ciklusu. */
+async function resolveSeries(c: Queryable, b: { seriesId?: string | null; seriesName?: string | null }) {
+  if (b.seriesId) {
+    const { rows } = await c.query('SELECT id FROM league_series WHERE id = $1', [b.seriesId]);
+    if (!rows[0]) throw new HttpError(404, 'Taj ciklus natjecanja ne postoji.');
+    return b.seriesId;
+  }
+  const name = b.seriesName?.trim();
+  if (!name) return null;
+  const { rows } = await c.query(
+    `INSERT INTO league_series(name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [name]);
+  return rows[0].id as string;
+}
+
+/** Jedinstven par (ciklus, sezona) – dva izdanja istog turnira u istoj godini nemaju smisla. */
+const seasonTaken = (e: unknown) => (e as { constraint?: string }).constraint === 'leagues_series_season_idx';
+
+/** Ciklusi natjecanja s njihovim izdanjima po sezonama. */
+export const series = Router();
+series.use(requireAuth);
+
+series.get('/', wrap(async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT s.id, s.name,
+            COALESCE(json_agg(json_build_object(
+              'id', l.id, 'name', l.name, 'season', l.season, 'seasonLabel', l.season_label, 'status', l.status
+            ) ORDER BY l.season DESC) FILTER (WHERE l.id IS NOT NULL), '[]') AS editions
+       FROM league_series s LEFT JOIN leagues l ON l.series_id = s.id
+      GROUP BY s.id, s.name ORDER BY s.name`);
+  res.json(rows);
+}));
+
+export const matchSelect = `
   SELECT m.id, m.league_id, m.round, m.home_team_id, h.name AS home_name, m.away_team_id, a.name AS away_name,
          m.venue_id, v.name AS venue_name, v.active AS venue_active, m.referee_id, r.name AS referee_name,
-         m.starts_at, m.ends_at, m.status, m.home_score, m.away_score, l.name AS league_name
+         m.starts_at, m.ends_at, m.status, m.home_score, m.away_score,
+         l.name AS league_name, l.season, l.season_label, l.track_assists
     FROM matches m
     JOIN leagues l ON l.id = m.league_id
     JOIN teams h ON h.id = m.home_team_id
@@ -66,9 +114,11 @@ const matchSelect = `
 
 leagues.get('/', wrap(async (_req, res) => {
   const { rows } = await pool.query(
-    `SELECT l.*, (SELECT count(*) FROM league_teams lt WHERE lt.league_id = l.id)::int AS team_count,
+    `SELECT l.*, s.name AS series_name,
+            (SELECT count(*) FROM league_teams lt WHERE lt.league_id = l.id)::int AS team_count,
             (SELECT count(*) FROM matches m WHERE m.league_id = l.id)::int AS match_count
-       FROM leagues l ORDER BY l.created_at DESC`);
+       FROM leagues l LEFT JOIN league_series s ON s.id = l.series_id
+      ORDER BY l.season DESC, l.created_at DESC`);
   res.json(rows);
 }));
 
@@ -79,24 +129,38 @@ leagues.post('/', requireRole('organizer'), wrap(async (req, res) => {
     pointsDraw: z.number().int().min(0).max(10).default(1),
     pointsLoss: z.number().int().min(0).max(10).default(0),
     rounds: z.union([z.literal(1), z.literal(2)]).default(1),
-  }).merge(feeSettings).merge(formatSettings).parse(req.body);
-  const { rows } = await pool.query(
-    `INSERT INTO leagues(name, sport, points_win, points_draw, points_loss, rounds,
-                         fee_enabled, fee_amount, fee_currency, fee_note, outfield_players, has_goalkeeper)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-    [b.name, b.sport, b.pointsWin, b.pointsDraw, b.pointsLoss, b.rounds,
-     b.feeEnabled, b.feeEnabled ? b.feeAmount : 0, b.feeCurrency, b.feeNote ?? null,
-     b.outfieldPlayers, b.hasGoalkeeper]);
-  res.status(201).json(rows[0]);
+  }).merge(feeSettings).merge(formatSettings).merge(seasonSettings).parse(req.body);
+  const row = await tx(async (c) => {
+    const seriesId = await resolveSeries(c, b);
+    const { rows } = await c.query(
+      `INSERT INTO leagues(name, sport, points_win, points_draw, points_loss, rounds,
+                           fee_enabled, fee_amount, fee_currency, fee_note, outfield_players, has_goalkeeper,
+                           series_id, season, season_label, track_assists)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+      [b.name, b.sport, b.pointsWin, b.pointsDraw, b.pointsLoss, b.rounds,
+       b.feeEnabled, b.feeEnabled ? b.feeAmount : 0, b.feeCurrency, b.feeNote ?? null,
+       b.outfieldPlayers, b.hasGoalkeeper,
+       seriesId, b.season, b.seasonLabel?.trim() || null, b.trackAssists]);
+    return rows[0];
+  }).catch((e) => {
+    if (seasonTaken(e)) throw new HttpError(409, 'Taj turnir već ima izdanje za tu sezonu.', 'SEASON_TAKEN');
+    throw e;
+  });
+  res.status(201).json(row);
 }));
 
 leagues.get('/:id', wrap(async (req, res) => {
   const l = (await pool.query(
-    `SELECT l.*, (SELECT count(*) FROM matches m WHERE m.league_id = l.id)::int AS match_count FROM leagues l WHERE l.id = $1`, [req.params.id])).rows[0];
+    `SELECT l.*, s.name AS series_name,
+            (SELECT count(*) FROM matches m WHERE m.league_id = l.id)::int AS match_count
+       FROM leagues l LEFT JOIN league_series s ON s.id = l.series_id WHERE l.id = $1`, [req.params.id])).rows[0];
   if (!l) throw new HttpError(404, 'Liga ne postoji.');
   const t = await pool.query(
     `SELECT t.id, t.name FROM league_teams lt JOIN teams t ON t.id = lt.team_id WHERE lt.league_id = $1 ORDER BY t.name`, [l.id]);
-  res.json({ ...l, team_count: t.rows.length, teams: t.rows });
+  // Ostala izdanja istog turnira – iz njih se prelazi na prošlogodišnju tablicu i statistiku.
+  const editions = l.series_id ? (await pool.query(
+    `SELECT id, name, season, season_label, status FROM leagues WHERE series_id = $1 ORDER BY season DESC`, [l.series_id])).rows : [];
+  res.json({ ...l, team_count: t.rows.length, teams: t.rows, editions });
 }));
 
 // Pravila bodovanja se mogu mijenjati i naknadno – tablica se uvijek računa iz odigranih utakmica.
@@ -120,6 +184,26 @@ leagues.put('/:id/format', requireRole('organizer'), wrap(async (req, res) => {
     [req.params.id, b.outfieldPlayers, b.hasGoalkeeper]);
   if (!rows[0]) throw new HttpError(404, 'Liga ne postoji.');
   res.json(rows[0]);
+}));
+
+/**
+ * Sezona i ciklus natjecanja. Postojeća liga se ovime uvrsti među izdanja nekog turnira,
+ * pa se statistika igrača iz ranijih godina veže uz ovogodišnju.
+ */
+leagues.put('/:id/season', requireRole('organizer'), wrap(async (req, res) => {
+  const b = seasonSettings.parse(req.body);
+  const row = await tx(async (c) => {
+    const seriesId = await resolveSeries(c, b);
+    const { rows } = await c.query(
+      `UPDATE leagues SET series_id = $2, season = $3, season_label = $4, track_assists = $5 WHERE id = $1 RETURNING *`,
+      [req.params.id, seriesId, b.season, b.seasonLabel?.trim() || null, b.trackAssists]);
+    if (!rows[0]) throw new HttpError(404, 'Liga ne postoji.');
+    return rows[0];
+  }).catch((e) => {
+    if (seasonTaken(e)) throw new HttpError(409, 'Taj turnir već ima izdanje za tu sezonu.', 'SEASON_TAKEN');
+    throw e;
+  });
+  res.json(row);
 }));
 
 leagues.delete('/:id', requireRole('organizer'), wrap(async (req, res) => {

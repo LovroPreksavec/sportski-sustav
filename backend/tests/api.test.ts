@@ -592,3 +592,232 @@ describe('prijava ekipe na turnir', () => {
     expect((await api('put', `/leagues/${leagueId}/format`, applicant).send({ outfieldPlayers: 5 })).status).toBe(403);
   });
 });
+
+describe('tijek utakmice i statistika kroz godine', () => {
+  interface EventsPayload {
+    match: { id: string; home_team_id: string; away_team_id: string; status: string; home_score: number | null; away_score: number | null };
+    trackAssists: boolean; canEdit: boolean;
+    events: { id: string; type: string; teamId: string; minute: number | null; playerName: string | null; assistName: string | null }[];
+    teams: { home: { id: string; players: { id: string; name: string }[] }; away: { id: string; players: { id: string; name: string }[] } };
+    stats: { playerId: string; playerName: string; goals: number; assists: number; ownGoals: number; side: string }[];
+    score: { fromEvents: { home: number; away: number }; recorded: { home: number; away: number } | null; matches: boolean };
+  }
+
+  let series = '', l25 = '', l26 = '', match25 = '', match26 = '';
+  let teamA = '', teamB = '', ivan = '', luka = '', petar = '';
+
+  /** Izdanje turnira s dvije ekipe i generiranim rasporedom. */
+  async function edition(name: string, season: number, teamIds: string[]) {
+    const l = await api('post', '/leagues', org).send({
+      name, seriesName: 'Zimski turnir', season, outfieldPlayers: 5, hasGoalkeeper: true,
+    });
+    expect(l.status).toBe(201);
+    await api('put', `/leagues/${l.body.id}/teams`, org).send({ teamIds });
+    expect((await api('post', `/leagues/${l.body.id}/generate`, org)).status).toBe(201);
+    const m = (await api('get', `/leagues/${l.body.id}/matches`, org)).body[0];
+    return { league: l.body, matchId: m.id as string };
+  }
+
+  it('izdanja istog turnira dijele ciklus, a razlikuju se sezonom', async () => {
+    teamA = (await api('post', '/teams', org).send({ name: 'Zima A', captainId: cap1Id })).body.id;
+    teamB = (await api('post', '/teams', org).send({ name: 'Zima B' })).body.id;
+    const player = async (teamId: string, name: string, position: string, shirtNumber: number) =>
+      (await api('post', `/teams/${teamId}/players`, org).send({ name, position, shirtNumber })).body.id as string;
+    ivan = await player(teamA, 'Ivan Zima', 'FWD', 9);
+    luka = await player(teamA, 'Luka Zima', 'MID', 8);
+    petar = await player(teamB, 'Petar Led', 'FWD', 7);
+
+    const prosla = await edition('Zimski turnir 2025', 2025, [teamA, teamB]);
+    l25 = prosla.league.id; match25 = prosla.matchId;
+    series = prosla.league.series_id;
+    expect(series).toBeTruthy();
+    expect(prosla.league.season).toBe(2025);
+    expect(prosla.league.track_assists).toBe(true);
+
+    const nova = await edition('Zimski turnir 2026', 2026, [teamA, teamB]);
+    l26 = nova.league.id; match26 = nova.matchId;
+    expect(nova.league.series_id).toBe(series);        // isti ciklus
+    expect(nova.league.season).toBe(2026);
+
+    // Liga zna za ostala izdanja istog turnira (prelazak na prošlogodišnju tablicu)
+    const det = await api('get', `/leagues/${l26}`, viewer);
+    expect(det.body.series_name).toBe('Zimski turnir');
+    expect(det.body.editions.map((e: { season: number }) => e.season)).toEqual([2026, 2025]);
+
+    // Dva izdanja istog turnira u istoj sezoni nemaju smisla
+    const dup = await api('post', '/leagues', org).send({ name: 'Zimski turnir 2026 (opet)', seriesId: series, season: 2026 });
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe('SEASON_TAKEN');
+
+    const list = await api('get', '/series', viewer);
+    const s = list.body.find((x: { id: string }) => x.id === series);
+    expect(s.editions).toHaveLength(2);
+  });
+
+  it('organizator bilježi gol sa strijelcem i asistencijom, rezultat se preračuna sam', async () => {
+    const before = (await api('get', `/matches/${match25}/events`, org)).body as EventsPayload;
+    expect(before.events).toHaveLength(0);
+    expect(before.score.fromEvents).toEqual({ home: 0, away: 0 });
+    expect(before.canEdit).toBe(true);
+    // Sastavi obiju ekipa stižu uz tijek – iz njih se bira strijelac.
+    expect(before.teams.home.players.length + before.teams.away.players.length).toBe(3);
+
+    const homeIsA = before.match.home_team_id === teamA;
+    const scorer = homeIsA ? ivan : petar;
+    const assistant = homeIsA ? luka : null;
+
+    const r = await api('post', `/matches/${match25}/events`, org)
+      .send({ teamId: before.match.home_team_id, playerId: scorer, assistPlayerId: assistant, minute: 12 });
+    expect(r.status).toBe(201);
+    const p = r.body as EventsPayload;
+    expect(p.events).toHaveLength(1);
+    expect(p.events[0].minute).toBe(12);
+    expect(p.score.fromEvents).toEqual({ home: 1, away: 0 });
+    expect(p.score.matches).toBe(true);
+    // Rezultat i status utakmice prate tijek
+    expect(p.match.home_score).toBe(1);
+    expect(p.match.away_score).toBe(0);
+    expect(p.match.status).toBe('live');
+
+    const ivanStat = p.stats.find((x) => x.playerId === scorer);
+    expect(ivanStat).toMatchObject({ goals: 1, assists: 0, side: 'home' });
+    if (assistant) expect(p.stats.find((x) => x.playerId === assistant)).toMatchObject({ goals: 0, assists: 1 });
+  });
+
+  it('strijelac mora biti u sastavu te ekipe, a autogol ide protivniku', async () => {
+    const p = (await api('get', `/matches/${match25}/events`, org)).body as EventsPayload;
+    const homeId = p.match.home_team_id, awayId = p.match.away_team_id;
+    const homePlayer = p.teams.home.players[0].id, awayPlayer = p.teams.away.players[0].id;
+
+    // igrač gostiju ne može zabiti za domaćina
+    const wrong = await api('post', `/matches/${match25}/events`, org).send({ teamId: homeId, playerId: awayPlayer });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.code).toBe('PLAYER_WRONG_TEAM');
+
+    // ekipa koja ne igra ovu utakmicu
+    const foreign = (await api('post', '/teams', org).send({ name: 'Zima Strana' })).body.id;
+    expect((await api('post', `/matches/${match25}/events`, org).send({ teamId: foreign })).body.code).toBe('TEAM_NOT_IN_MATCH');
+
+    // autogol: gol se pripisuje gostima, a strijelac je igrač domaćina
+    const og = await api('post', `/matches/${match25}/events`, org)
+      .send({ teamId: awayId, type: 'own_goal', playerId: homePlayer, minute: 40 });
+    expect(og.status).toBe(201);
+    const after = og.body as EventsPayload;
+    expect(after.score.fromEvents).toEqual({ home: 1, away: 1 });
+    const own = after.stats.find((x) => x.playerId === homePlayer)!;
+    expect(own.ownGoals).toBe(1);
+    expect(own.side).toBe('home');          // autogol ostaje kod strijelčeve ekipe
+
+    // autogol nema asistenciju
+    const bad = await api('post', `/matches/${match25}/events`, org)
+      .send({ teamId: awayId, type: 'own_goal', playerId: homePlayer, assistPlayerId: awayPlayer });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('NO_ASSIST_ON_OWN_GOAL');
+
+    // zapis se može obrisati, rezultat se vrati
+    const del = await api('delete', `/matches/${match25}/events/${after.events.find((e) => e.type === 'own_goal')!.id}`, org);
+    expect(del.status).toBe(200);
+    expect((del.body as EventsPayload).score.fromEvents).toEqual({ home: 1, away: 0 });
+  });
+
+  it('tijek unosi samo organizator, a svi ga vide', async () => {
+    const p = (await api('get', `/matches/${match25}/events`, viewer)).body as EventsPayload;
+    expect(p.canEdit).toBe(false);
+    expect(p.events).toHaveLength(1);
+    const teamId = p.match.home_team_id;
+    expect((await api('post', `/matches/${match25}/events`, cap1).send({ teamId })).status).toBe(403);
+    expect((await api('post', `/matches/${match25}/events`, ref).send({ teamId })).status).toBe(403);
+    expect((await api('delete', `/matches/${match25}/events/${p.events[0].id}`, cap1)).status).toBe(403);
+  });
+
+  it('natjecanje bez asistencija ih ne prima', async () => {
+    const l = await api('post', '/leagues', org).send({ name: 'Turnir bez asistencija', trackAssists: false });
+    expect(l.body.track_assists).toBe(false);
+    const t1 = (await api('post', '/teams', org).send({ name: 'Bez A' })).body.id;
+    const t2 = (await api('post', '/teams', org).send({ name: 'Bez B' })).body.id;
+    const p1 = (await api('post', `/teams/${t1}/players`, org).send({ name: 'Strijelac Prvi' })).body.id;
+    const p2 = (await api('post', `/teams/${t1}/players`, org).send({ name: 'Asistent Drugi' })).body.id;
+    await api('put', `/leagues/${l.body.id}/teams`, org).send({ teamIds: [t1, t2] });
+    await api('post', `/leagues/${l.body.id}/generate`, org);
+    const m = (await api('get', `/leagues/${l.body.id}/matches`, org)).body[0];
+
+    const r = await api('post', `/matches/${m.id}/events`, org).send({ teamId: t1, playerId: p1, assistPlayerId: p2 });
+    expect(r.status).toBe(400);
+    expect(r.body.code).toBe('ASSISTS_OFF');
+    // sam gol prolazi
+    expect((await api('post', `/matches/${m.id}/events`, org).send({ teamId: t1, playerId: p1 })).status).toBe(201);
+  });
+
+  it('završena utakmica se ne mijenja sama, nego se rezultat prepisuje na zahtjev', async () => {
+    // sudac zatvori rezultat 3:0, a u tijeku je zabilježen samo jedan gol
+    const fin = await api('post', `/matches/${match25}/result`, org).send({
+      opId: `op-tijek-${Date.now()}`, homeScore: 3, awayScore: 0, status: 'finished', recordedAt: new Date().toISOString(),
+    });
+    expect(fin.status).toBe(200);
+
+    const p = (await api('get', `/matches/${match25}/events`, org)).body as EventsPayload;
+    expect(p.score.recorded).toEqual({ home: 3, away: 0 });
+    expect(p.score.fromEvents).toEqual({ home: 1, away: 0 });
+    expect(p.score.matches).toBe(false);          // ne poklapa se -> organizator vidi upozorenje
+
+    // novi zapis na završenoj utakmici ne dira potvrđeni rezultat
+    const added = await api('post', `/matches/${match25}/events`, org)
+      .send({ teamId: p.match.home_team_id, playerId: p.teams.home.players[0].id, minute: 70 });
+    expect((added.body as EventsPayload).match.home_score).toBe(3);
+
+    // dok ga organizator ne uskladi s tijekom
+    const applied = await api('post', `/matches/${match25}/events/apply-score`, org);
+    expect(applied.status).toBe(200);
+    expect((applied.body as EventsPayload).match.home_score).toBe(2);
+    expect((applied.body as EventsPayload).score.matches).toBe(true);
+    expect((await api('post', `/matches/${match25}/events/apply-score`, cap1)).status).toBe(403);
+  });
+
+  it('strijelci natjecanja i učinak igrača kroz godine', async () => {
+    // gol istog igrača i u novom izdanju turnira
+    const p26 = (await api('get', `/matches/${match26}/events`, org)).body as EventsPayload;
+    const side = p26.match.home_team_id === teamA ? p26.match.home_team_id : p26.match.away_team_id;
+    expect((await api('post', `/matches/${match26}/events`, org)
+      .send({ teamId: side, playerId: ivan, assistPlayerId: luka, minute: 5 })).status).toBe(201);
+
+    const top = await api('get', `/leagues/${l26}/scorers`, viewer);
+    expect(top.status).toBe(200);
+    expect(top.body.trackAssists).toBe(true);
+    const ivanRow = top.body.rows.find((r: { playerId: string }) => r.playerId === ivan);
+    expect(ivanRow).toMatchObject({ playerName: 'Ivan Zima', goals: 1, assists: 0, matches: 1, teamName: 'Zima A' });
+    expect(top.body.rows.find((r: { playerId: string }) => r.playerId === luka)).toMatchObject({ goals: 0, assists: 1 });
+
+    // Statistika igrača kroz godine: po jedno izdanje turnira u svakoj sezoni, novije prvo.
+    const stats = await api('get', `/players/${ivan}/stats`, viewer);
+    expect(stats.status).toBe(200);
+    expect(stats.body.player).toMatchObject({ name: 'Ivan Zima', teamName: 'Zima A', shirtNumber: 9 });
+    const seasons = stats.body.seasons as { season: number; seriesName: string; goals: number; matches: number }[];
+    expect(seasons.map((x) => x.season)).toEqual([2026, 2025]);
+    expect(seasons.every((x) => x.seriesName === 'Zimski turnir')).toBe(true);
+    expect(seasons[0]).toMatchObject({ goals: 1, assists: 0, matches: 1 });
+    expect(stats.body.totals).toMatchObject({ goals: seasons.reduce((a, x) => a + x.goals, 0), editions: 2 });
+
+    // Asistencija se vodi odvojeno od pogotka, po izdanju turnira
+    const lukaStats = (await api('get', `/players/${luka}/stats`, viewer)).body;
+    expect(lukaStats.seasons.find((x: { leagueId: string }) => x.leagueId === l26)).toMatchObject({ goals: 0, assists: 1, matches: 1 });
+
+    // Igrač bez učinka nema sezona, ali ruta i dalje odgovara
+    const bez = (await api('get', `/players/${petar}/stats`, viewer)).body;
+    expect(bez.seasons).toEqual([]);
+    expect(bez.totals).toMatchObject({ goals: 0, assists: 0, editions: 0 });
+  });
+
+  it('sezona i ciklus postojeće lige mogu se naknadno postaviti', async () => {
+    const stara = await api('post', '/leagues', org).send({ name: 'Turnir iz arhive' });
+    expect(stara.body.series_id).toBeNull();
+    const r = await api('put', `/leagues/${stara.body.id}/season`, org)
+      .send({ seriesName: 'Zimski turnir', season: 2024, seasonLabel: '2024/25', trackAssists: false });
+    expect(r.status).toBe(200);
+    expect(r.body.series_id).toBe(series);        // pridružen postojećem ciklusu
+    expect(r.body.season_label).toBe('2024/25');
+    expect((await api('put', `/leagues/${stara.body.id}/season`, cap1).send({ season: 2023 })).status).toBe(403);
+    // zauzeta sezona istog ciklusa
+    const clash = await api('put', `/leagues/${stara.body.id}/season`, org).send({ seriesId: series, season: 2025 });
+    expect(clash.status).toBe(409);
+  });
+});
