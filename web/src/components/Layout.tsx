@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { useTheme, THEMES } from '../theme';
-import { ROLE_LABEL } from '../util';
 import type { Role } from '../api';
 import { Brand, Icon, type IconName } from './Icon';
 
@@ -42,13 +41,13 @@ export default function Layout() {
           aria-expanded={open} aria-controls="drawer" onClick={() => setOpen((o) => !o)}><span /></button>
         <Brand />
         <span className="muted grow hide-sm">{current?.label}</span>
-        <span className="small muted hide-sm">{user?.name} · {user && ROLE_LABEL[user.role]}</span>
+        <span className="small muted hide-sm">{user?.name}</span>
       </div>
 
       <div className={`overlay ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />
       <aside id="drawer" className={`drawer ${open ? 'open' : ''}`} aria-label="Glavni izbornik" aria-hidden={!open}>
         <header>
-          <div><strong>{user?.name}</strong><div className="small muted">{user && ROLE_LABEL[user.role]}</div></div>
+          <div><strong>{user?.name}</strong><div className="small muted">{user?.email}</div></div>
           <button className="sm" onClick={() => setOpen(false)} aria-label="Zatvori"><Icon name="close" /></button>
         </header>
         <nav>

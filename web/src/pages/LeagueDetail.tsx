@@ -5,7 +5,7 @@ import {
   type BracketMatch, type BracketView, type League, type LeagueFees, type LeagueFormat, type LeagueScorers,
   type Match, type Series, type Standing, type Team, type Venue, type Visibility,
 } from '../api';
-import { Empty, ErrorBox, Loading, Modal, StatusBadge } from '../components/ui';
+import { Empty, ErrorBox, Loading, Modal, MoneyInput, StatusBadge } from '../components/ui';
 import {
   FORMAT_HINT, FORMAT_LABEL, VISIBILITY_HINT, VISIBILITY_LABEL,
   fmtDateTime, fmtMoney, fromLocalInput, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
@@ -839,7 +839,8 @@ function FeesTab({ league, onChange }: { league: League; onChange: () => void })
             </label>
             {f.feeEnabled && (
               <div className="form-grid">
-                <label>Iznos po ekipi<input type="number" min={0} step="0.01" value={f.feeAmount} onChange={(e) => setF({ ...f, feeAmount: +e.target.value })} /></label>
+                <label>Iznos po ekipi<MoneyInput value={f.feeAmount} currency={f.feeCurrency}
+                  onChange={(v) => setF({ ...f, feeAmount: v })} placeholder="0" /></label>
                 <label>Valuta<input value={f.feeCurrency} maxLength={8} onChange={(e) => setF({ ...f, feeCurrency: e.target.value.toUpperCase() })} /></label>
                 <label>Čemu služi<input value={f.feeNote} maxLength={300} placeholder="nagrade, suci, proslava…" onChange={(e) => setF({ ...f, feeNote: e.target.value })} /></label>
               </div>
@@ -899,8 +900,8 @@ function FeeRow({ leagueId, team, amount, currency, onSaved }: {
   return (
     <tr>
       <td><strong>{team.name}</strong>{team.paidAt && <div className="small muted">{fmtDateTime(team.paidAt)}</div>}</td>
-      <td className="num"><input type="number" min={0} step="0.01" value={paid} style={{ width: 100 }}
-        onChange={(e) => setPaid(+e.target.value)} aria-label={`Uplaćeno – ${team.name}`} /></td>
+      <td className="num"><MoneyInput value={paid} style={{ width: 100 }} placeholder="0"
+        onChange={setPaid} aria-label={`Uplaćeno – ${team.name}`} /></td>
       <td><span className={`badge ${badge}`}>{label}</span></td>
       <td className="hide-sm"><input value={note} maxLength={300} placeholder="npr. gotovina"
         onChange={(e) => setNote(e.target.value)} aria-label={`Bilješka – ${team.name}`} /></td>
