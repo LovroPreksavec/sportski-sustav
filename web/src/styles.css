@@ -188,6 +188,11 @@ label.check input { width: auto; }
 .fee-sum { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .fee-sum > div { background: var(--surface-2); border-radius: 10px; padding: .6rem .8rem; }
 .fee-sum .v { font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; }
+.money-field { position: relative; display: block; }
+.money-field > input { width: 100%; text-align: right; }
+.money-field:has(.money-cur) > input { padding-right: 3.1rem; }
+.money-cur { position: absolute; right: .6rem; top: 50%; transform: translateY(-50%);
+  color: var(--muted); font-size: .85rem; font-weight: 600; pointer-events: none; }
 
 /* ===== Formacija ekipe (teren s linijama igrača) ===== */
 .pitch {

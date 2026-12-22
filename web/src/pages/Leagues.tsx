@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { get, post, type League, type LeagueFormat, type Series, type Visibility } from '../api';
 import { useAuth } from '../auth';
-import { Empty, ErrorBox, Loading } from '../components/ui';
+import { Empty, ErrorBox, Loading, MoneyInput } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { FORMAT_HINT, FORMAT_LABEL, VISIBILITY_HINT, VISIBILITY_LABEL, fmtMoney, teamFormat, useLoad } from '../util';
 
@@ -143,8 +143,8 @@ export default function Leagues() {
           </label>
           {f.feeEnabled ? (
             <div className="form-grid">
-              <label>Iznos po ekipi<input type="number" min={0} step="0.01" value={f.feeAmount}
-                onChange={(e) => setF({ ...f, feeAmount: +e.target.value })} /></label>
+              <label>Iznos po ekipi<MoneyInput value={f.feeAmount} currency={f.feeCurrency}
+                onChange={(v) => setF({ ...f, feeAmount: v })} placeholder="0" /></label>
               <label>Valuta<input value={f.feeCurrency} maxLength={8} onChange={(e) => setF({ ...f, feeCurrency: e.target.value.toUpperCase() })} /></label>
               <label>Čemu služi<input value={f.feeNote} maxLength={300} placeholder="nagrade, suci, proslava…"
                 onChange={(e) => setF({ ...f, feeNote: e.target.value })} /></label>

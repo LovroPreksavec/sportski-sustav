@@ -24,6 +24,7 @@ cp .env.example .env          # postavi DATABASE_URL i JWT_SECRET
 npm install
 npm run migrate               # kreira tablice (pokreće se i automatski pri startu)
 npm run seed                  # (neobavezno) demo podaci, lozinka demo12345
+npm run seed:teams            # (neobavezno) testne ekipe sa sastavom – radi i na punoj bazi
 npm run dev                   # http://localhost:4100
 npm test                      # integracijski testovi (trebaju praznu testnu bazu u DATABASE_URL!)
 
@@ -223,6 +224,10 @@ Josip Vukić · Vezni red · Vukovi
 `npm run seed` postavi oba izdanja „Školske lige" (2025/26 odigrana, 2026/27 u tijeku) s golovima i asistencijama,
 pa se statistika kroz godine vidi odmah bez ručnog unosa.
 
+Uz to, `npm run seed:teams` dodaje **testne ekipe s upisanim sastavom** (13 igrača, 4-3-3 + dvojica na klupi).
+Ta skripta ne traži praznu bazu i ništa ne briše – ekipu koja već postoji preskače, pa se smije pokrenuti više
+puta i nad bazom koja je u upotrebi. Ekipe nisu ni u jednom natjecanju; organizator ih sam dodaje u turnir.
+
 ## Obavijesti izvan aplikacije
 Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalje i **email**:
 
@@ -247,6 +252,10 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 ## Uloge
 Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može pokvariti; ostale dodjeljuje organizator.
 Uz globalne uloge postoji i **voditelj turnira**: tko napravi turnir, vodi ga – ali samo njega.
+
+Uloga se zato **ne ispisuje uz ime u sučelju**: mijenja se u hodu (prijavom ekipe korisnik postaje kapetan,
+vlastitim turnirom njegov voditelj) i ne određuje se pri registraciji, pa bi stalna oznaka govorila manje
+nego što se čini. Tko je što, vidi se tamo gdje se i mijenja: **Korisnici i uloge**.
 
 | | Organizator | Kapetan | Sudac | Korisnik *(zadano)* |
 |---|---|---|---|---|
