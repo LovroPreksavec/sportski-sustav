@@ -5,6 +5,7 @@ import { migrate } from '../src/migrate.js';
 import { pool } from '../src/db.js';
 import { outbox } from '../src/lib/mail.js';
 import { sendDueReminders } from '../src/lib/reminders.js';
+import { addDemoTeams } from '../src/lib/demo-teams.js';
 
 const app = createApp();
 const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?: string) => {
@@ -1049,5 +1050,30 @@ describe('formati turnira, vlasništvo i preglednost', () => {
     const no = await api('post', `/applications/${r2.body.id}/approve`, userToken).send({});
     expect(no.status).toBe(403);
     expect(no.body.code).toBe('NOT_LEAGUE_MANAGER');
+  });
+});
+
+describe('testne ekipe sa sastavom (npm run seed:teams)', () => {
+  it('upisuje ekipe s punim sastavom i ne duplicira ih pri ponovnom pokretanju', async () => {
+    const prvi = await addDemoTeams(pool, [cap1Id]);
+    expect(prvi.length).toBeGreaterThanOrEqual(4);
+    expect(prvi.every((t) => t.id && t.players === 13)).toBe(true);
+
+    // Prva ekipa dobiva zadanog kapetana, ostale ostaju slobodne.
+    const kapetan = await pool.query('SELECT captain_id FROM teams WHERE id = $1', [prvi[0].id]);
+    expect(kapetan.rows[0].captain_id).toBe(cap1Id);
+
+    // Sastav je stvarno upisan: jedan vratar i jedanaestorica u prvoj postavi.
+    const sastav = (await api('get', `/teams/${prvi[0].id}`, org)).body.players as any[];
+    expect(sastav).toHaveLength(13);
+    expect(sastav.filter((p) => p.position === 'GK')).toHaveLength(1);
+    expect(sastav.filter((p) => p.starter)).toHaveLength(11);
+    expect(new Set(sastav.map((p) => p.shirtNumber)).size).toBe(13);
+
+    // Drugo pokretanje ništa ne dodaje i ne ruši se na jedinstvenom imenu.
+    const drugi = await addDemoTeams(pool, [cap1Id]);
+    expect(drugi.every((t) => t.id === null)).toBe(true);
+    const broj = await pool.query('SELECT count(*)::int AS n FROM teams WHERE name = $1', [prvi[0].name]);
+    expect(broj.rows[0].n).toBe(1);
   });
 });
