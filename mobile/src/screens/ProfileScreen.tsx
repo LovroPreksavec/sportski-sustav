@@ -9,7 +9,7 @@ import { Switch } from 'react-native';
 import { View } from 'react-native';
 import { API_URL } from '../config';
 
-const ROLE: Record<string, string> = { organizer: 'Organizator', captain: 'Kapetan', referee: 'Sudac' };
+const ROLE: Record<string, string> = { viewer: 'Korisnik', organizer: 'Organizator', captain: 'Kapetan', referee: 'Sudac' };
 
 export default function ProfileScreen() {
   const { user, logout } = useAuth();

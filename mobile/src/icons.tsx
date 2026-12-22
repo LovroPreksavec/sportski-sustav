@@ -18,6 +18,8 @@ const PATHS = {
   eyeOff: <><Path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /><Path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" /></>,
   mail: <><Rect x="2.5" y="5" width="19" height="14" rx="2" /><Path d="m3 7 9 6 9-6" /></>,
   arrowRight: <Path d="M5 12h14M13 6l6 6-6 6" />,
+  trophy: <><Path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" /><Path d="M7 6H4.5v1.5A3.5 3.5 0 0 0 7.6 11M17 6h2.5v1.5a3.5 3.5 0 0 1-3.1 3.5" /><Path d="M12 14v3.5M8.5 21h7M9.5 21l.5-3.5h4l.5 3.5" /></>,
+  pin: <><Path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21Z" /><Circle cx="12" cy="9.5" r="2.5" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

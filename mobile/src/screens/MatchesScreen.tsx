@@ -27,12 +27,14 @@ export default function MatchesScreen() {
   const [offline, setOffline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const canScore = user?.role === 'referee' || user?.role === 'organizer';
+  // Kapetan i sudac vide svoje utakmice; organizator i obični korisnik cijelo natjecanje.
+  const onlyMine = user?.role === 'captain' || user?.role === 'referee';
 
   useEffect(() => subscribePending(setPending), []);
 
   const load = useCallback(async () => {
     try {
-      const m = await get<Match[]>(`/matches?mine=${user?.role !== 'organizer'}`);
+      const m = await get<Match[]>(`/matches?mine=${onlyMine}`);
       setMatches(m); setOffline(false);
       await AsyncStorage.setItem(CACHE, JSON.stringify(m));
     } catch { // bez mreže: prikaži zadnje poznate utakmice da se rezultat može unositi i offline
@@ -40,7 +42,7 @@ export default function MatchesScreen() {
       const c = await AsyncStorage.getItem(CACHE);
       if (c) setMatches(JSON.parse(c));
     }
-  }, [user?.role]);
+  }, [onlyMine]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const shown = applyPending(matches, pending)

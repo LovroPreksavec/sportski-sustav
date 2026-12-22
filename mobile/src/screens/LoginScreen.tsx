@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth';
 import { ApiError, post } from '../api';
 import { API_URL } from '../config';
-import { Banner, Btn, Field, H1, Muted, T } from '../ui';
+import { Banner, Btn, Field, H1, Muted, T, useKeyboardAwareScroll } from '../ui';
 import { useTheme } from '../theme';
 import { Icon, Logo } from '../icons';
 
@@ -12,6 +13,8 @@ type Mode = 'login' | 'register';
 export default function LoginScreen() {
   const { login, register } = useAuth();
   const { p } = useTheme();
+  const insets = useSafeAreaInsets();
+  const kb = useKeyboardAwareScroll();
   const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -55,8 +58,10 @@ export default function LoginScreen() {
   );
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: p.bg }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 14 }} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: p.bg }}>
+      <ScrollView {...kb}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24, gap: 14 }}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
         {sentTo ? (
           <>
             {header}

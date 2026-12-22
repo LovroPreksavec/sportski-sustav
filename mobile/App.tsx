@@ -10,6 +10,10 @@ import { ThemeProvider, useTheme } from './src/theme';
 import { startSync } from './src/offline';
 import LoginScreen from './src/screens/LoginScreen';
 import HomeScreen from './src/screens/HomeScreen';
+import LeaguesScreen from './src/screens/LeaguesScreen';
+import LeagueScreen from './src/screens/LeagueScreen';
+import TeamScreen from './src/screens/TeamScreen';
+import ApplyScreen from './src/screens/ApplyScreen';
 import WatchScreen from './src/screens/WatchScreen';
 import CheckInScreen from './src/screens/CheckInScreen';
 import MatchesScreen from './src/screens/MatchesScreen';
@@ -24,10 +28,14 @@ const Tab = createBottomTabNavigator();
 const icon = (name: IconName) => ({ color, size }: { color: string; size: number }) => <Icon name={name} color={color} size={Math.min(size, 24)} />;
 
 function Tabs() {
+  const { user } = useAuth();
+  // Obični korisnik ne može rezervirati termin, pa nema ni što prijaviti QR kodom – umjesto toga prati lige.
+  const canCheckIn = user?.role !== 'viewer';
   return (
     <Tab.Navigator screenOptions={{ headerShown: true }}>
       <Tab.Screen name="Home" component={HomeScreen} options={{ title: 'Početna', tabBarIcon: icon('home') }} />
-      <Tab.Screen name="CheckIn" component={CheckInScreen} options={{ title: 'Check-in', tabBarIcon: icon('qr') }} />
+      {canCheckIn && <Tab.Screen name="CheckIn" component={CheckInScreen} options={{ title: 'Check-in', tabBarIcon: icon('qr') }} />}
+      <Tab.Screen name="Leagues" component={LeaguesScreen} options={{ title: 'Lige', tabBarIcon: icon('trophy') }} />
       <Tab.Screen name="Matches" component={MatchesScreen} options={{ title: 'Utakmice', tabBarIcon: icon('ball') }} />
       <Tab.Screen name="Equipment" component={EquipmentScreen} options={{ title: 'Oprema', tabBarIcon: icon('toolbox') }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil', tabBarIcon: icon('user') }} />
@@ -56,6 +64,9 @@ function Root() {
       {user ? (
         <Stack.Navigator>
           <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
+          <Stack.Screen name="League" component={LeagueScreen} options={{ title: 'Liga' }} />
+          <Stack.Screen name="Team" component={TeamScreen} options={{ title: 'Ekipa' }} />
+          <Stack.Screen name="Apply" component={ApplyScreen} options={{ title: 'Prijava ekipe' }} />
           <Stack.Screen name="Result" component={ResultScreen} options={{ title: 'Unos rezultata' }} />
           <Stack.Screen name="Watch" component={WatchScreen} options={{ title: 'Prati termin' }} />
         </Stack.Navigator>

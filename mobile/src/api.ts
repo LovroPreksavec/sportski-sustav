@@ -1,7 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { API_URL } from './config';
 
-export type Role = 'organizer' | 'captain' | 'referee';
+/** 'viewer' = obični korisnik (zadana uloga): pregled liga, rasporeda i rezultata, bez rezervacija. */
+export type Role = 'organizer' | 'captain' | 'referee' | 'viewer';
 export interface User { id: string; email: string; name: string; role: Role; notify_email?: boolean }
 
 const TOKEN_KEY = 'auth_token';
@@ -44,6 +45,27 @@ export const get = <T,>(p: string) => api<T>('GET', p);
 export const post = <T,>(p: string, b?: unknown) => api<T>('POST', p, b ?? {});
 export const patch = <T,>(p: string, b?: unknown) => api<T>('PATCH', p, b ?? {});
 export const del = (p: string) => api<void>('DELETE', p);
+export const put = <T,>(p: string, b?: unknown) => api<T>('PUT', p, b ?? {});
+
+/**
+ * Prilog (potvrda uplate) putuje kao sirovo tijelo zahtjeva – vrsta datoteke je u Content-Type.
+ * Datoteka s uređaja se čita kao blob preko njezinog file:// URI-ja.
+ */
+export async function uploadFile(path: string, uri: string, name: string, mimeType: string): Promise<void> {
+  const blob = await (await fetch(uri)).blob();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/api${path}?filename=${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': mimeType, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: blob,
+    });
+  } catch { throw new NetworkError('Nema veze s poslužiteljem.'); }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error ?? 'Prilog nije spremljen.', data.code);
+  }
+}
 
 export interface Match {
   id: string; league_name: string; round: number; home_name: string; away_name: string;
@@ -55,3 +77,41 @@ export interface Booking { id: string; venueId: string; venueName: string; title
 export interface Venue { id: string; name: string; kind: string; active: boolean }
 export interface Equipment { id: string; name: string; category: string; status: 'ok' | 'damaged' | 'retired' }
 export interface Watch { id: string; venueName: string; start: string; end: string }
+export interface League {
+  id: string; name: string; sport: string; status: 'draft' | 'active' | 'finished';
+  points_win: number; points_draw: number; points_loss: number; rounds: number;
+  team_count?: number; match_count?: number;
+  /** Format ekipe: igrači u polju + vratar (10+1, 5+1, 5+0…). */
+  outfield_players: number; has_goalkeeper: boolean;
+  /** Kotizacija je opcionalna; iznos stiže iz baze kao numeric (string). */
+  fee_enabled?: boolean; fee_amount?: number | string; fee_currency?: string; fee_note?: string | null;
+}
+export interface Standing {
+  teamId: string; name: string; played: number; won: number; drawn: number; lost: number;
+  goalsFor: number; goalsAgainst: number; goalDiff: number; points: number;
+}
+
+// ---- Sastav ekipe i formacija ----
+export type Position = 'GK' | 'DEF' | 'MID' | 'FWD';
+export interface Player { id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean }
+export interface Formation {
+  label: string; lines: { position: Position; count: number }[];
+  goalkeepers: number; outfield: number; format: string; valid: boolean; problems: string[];
+}
+export interface Team { id: string; name: string; captain_id: string | null; captain_name: string | null; player_count?: number }
+export interface TeamLeague { id: string; name: string; sport: string; status: string; outfield_players: number; has_goalkeeper: boolean }
+export interface TeamDetail {
+  id: string; name: string; captain_id: string | null; captain_name: string | null; canManage: boolean;
+  leagues: TeamLeague[]; league: TeamLeague | null; players: Player[]; formation: Formation;
+}
+
+// ---- Prijave ekipa na natjecanje ----
+export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+export interface TeamApplication {
+  id: string; league_id: string; league_name: string;
+  fee_enabled: boolean; fee_amount: number; fee_currency: string;
+  team_id: string; team_name: string; applicant_id: string; applicant_name: string;
+  contact_phone: string | null; note: string | null;
+  status: ApplicationStatus; decision_note: string | null; decided_at: string | null; created_at: string;
+  player_count: number; document_id: string | null; document_name: string | null;
+}
