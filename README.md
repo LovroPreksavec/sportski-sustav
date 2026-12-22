@@ -139,6 +139,55 @@ po linijama; na mobitelu se pozicija mijenja dodirom.
 > Prilozi se čuvaju u bazi (`application_documents.content`), pa jedan backup baze pokriva i dokumente,
 > a nema zasebnog spremišta za podesiti. Dopušteni su PDF, JPEG, PNG, WEBP i HEIC.
 
+## Tijek utakmice i statistika igrača
+Rezultat govori *koliko*, a tijek utakmice *tko*. Golove bilježi **samo organizator** (web → liga → *Utakmice* → **Tijek**,
+mobitel → utakmica → *Tijek*): odabere ekipu, strijelca iz sastava, po želji asistenta i minutu. Zapis je namjerno kratak –
+unosi se uz teren, u nekoliko dodira.
+
+- **Rezultat se preračuna sam** iz zabilježenih golova, pa tablica lige ostaje usklađena s onim što je upisano.
+  Prvi gol prebacuje utakmicu u stanje *uživo*.
+- **Završenu utakmicu sustav ne dira** – sudac je rezultat već potvrdio. Ako se upisani rezultat ne poklapa s tijekom,
+  organizator vidi upozorenje i gumb **Uskladi rezultat**.
+- **Autogol** se u rezultatu pripisuje protivniku, a strijelcu se vodi odvojeno (nikad kao postignuti pogodak).
+- **Asistencije** se bilježe samo ako natjecanje to traži (`Bilježi asistencije`); gdje se ne prate, izbornik ih ni ne nudi.
+- Strijelac i asistent moraju biti u sastavu svoje ekipe, a ime se **prepisuje u zapis**, pa povijest ostaje čitljiva
+  i kad kapetan kasnije makne igrača iz sastava.
+
+**Pregled učinka** stoji na tri mjesta:
+
+| Gdje | Što pokazuje |
+|---|---|
+| Uz redak utakmice (⚽ ikona) | imena strijelaca s minutama, odmah u rasporedu |
+| Kartica *Statistika* na utakmici | tablica: igrač, ekipa, golovi, asistencije, autogolovi |
+| Kartica *Strijelci* u ligi | poredak strijelaca i asistenata cijelog natjecanja |
+
+### Sezone: isti turnir kroz godine
+Turniri se ponavljaju svake godine, pa je **svako izdanje zasebno natjecanje** sa svojom **sezonom** (godina,
+uz neobaveznu oznaku poput `2026/27`). Izdanja istog turnira vežu se na isti **ciklus** (npr. „Školska liga"),
+po čemu se prošlogodišnji turnir razlikuje od ovogodišnjeg, a da se rezultati ne miješaju:
+
+- ciklus i sezona se biraju pri stvaranju lige, a postojećoj se mogu dodati naknadno (kartica *Ekipe* → *Sezona i ciklus turnira*);
+- isti turnir ima najviše jedno izdanje po sezoni (jedinstven par ciklus + sezona);
+- zaglavlje lige nudi prijelaz na ostala izdanja, pa je prošlogodišnja tablica udaljena jedan klik.
+
+**Statistika igrača** (klik na ime igrača bilo gdje – sastav, tablica učinka, strijelci) zbraja njegove golove i
+asistencije **po izdanjima**, grupirano po ciklusu, novija sezona prva:
+
+```
+Josip Vukić · Vezni red · Vukovi
+6 golova · 2 asistencije · 6 utakmica s učinkom · 2 izdanja
+
+Školska liga
+  2026/27   Školska liga 2026/27   2 gola, 1 asistencija, 2 utakmice
+  2025/26   Školska liga 2025/26   4 gola, 1 asistencija, 4 utakmice
+```
+
+> „Utakmica s učinkom" je utakmica u kojoj je igrač zabio ili asistirao – sustav ne vodi evidenciju nastupa,
+> pa se ne pretvara da zna tko je sve bio na terenu.
+
+`npm run seed` postavi oba izdanja „Školske lige" (2025/26 odigrana, 2026/27 u tijeku) s golovima i asistencijama,
+pa se statistika kroz godine vidi odmah bez ručnog unosa.
+
 ## Obavijesti izvan aplikacije
 Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalje i **email**:
 
@@ -168,12 +217,14 @@ Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može p
 | Lige, ekipe, tereni, raspored, korisnici | ✅ | – | – | – |
 | Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – | – |
 | Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
+| Tijek utakmice (golovi i asistencije) | ✅ | – | – | – |
 | Check-in | ✅ | ✅ | ✅ | – |
 | Prihvaćanje prijava ekipa, format natjecanja | ✅ | – | – | – |
 | Sastav i formacija ekipe | ✅ | ✅ (svoja ekipa) | – | – |
 | Prijava ekipe na turnir *(time postaje kapetan)* | ✅ | ✅ | ✅ | ✅ |
 | Prijava štete, praćenje slobodnog termina | ✅ | ✅ | ✅ | ✅ |
 | Pregled liga, tablica, rasporeda, sastava i rezultata | ✅ | ✅ | ✅ | ✅ |
+| Pregled tijeka utakmice i statistike igrača | ✅ | ✅ | ✅ | ✅ |
 
 ## Kako rade „mišići"
 - **Dupli booking:** EXCLUDE constraint + transakcije (`backend/src/lib/scheduling.ts`, `routes/bookings.ts`); greška baze `23P01` → HTTP 409 s razumljivom porukom.
@@ -182,6 +233,9 @@ Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može p
 - **Tablica:** računa se uvijek iz odigranih utakmica po pravilima lige (bodovi za W/D/L), pa promjena pravila vrijedi odmah.
 - **Formacija:** `lib/formation.ts` broji igrače prve postave po linijama i uspoređuje ih s formatom natjecanja,
   pa se zapis (`4-3-3`) i popis nedostataka računaju iz istog izvora i na webu i na mobitelu.
+- **Tijek utakmice:** `lib/events.ts` iz istih zapisa računa i rezultat i učinak po igraču, pa se brojke na webu i
+  mobitelu ne mogu razići. Statistika kroz godine je obično zbrajanje po izdanjima (`routes/events.ts`), bez posebne
+  „povijesne" tablice – prošla sezona je samo liga s manjim `season`.
 - **Offline rezultati:** mobitel sprema unose u trajni red (`mobile/src/offline.ts`) i šalje ih kad se vrati mreža.
   Poslužitelj je idempotentan (`opId`) i primjenjuje *last-write-wins* po vremenu unosa na uređaju.
 - **Push „termin je slobodan":** kad se rezervacija otkaže, svi koji prate preklapajući termin dobiju obavijest.
