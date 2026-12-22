@@ -51,8 +51,16 @@ a { color: var(--accent); }
   padding: .6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .brand { font-weight: 800; letter-spacing: -.02em; display: flex; align-items: center; gap: .5rem; }
-.brand .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-contrast);
-  display: grid; place-items: center; font-size: 1rem; }
+.brand .logo { flex: none; display: block; }
+.brand .brand-accent { color: var(--accent); }
+
+/* ===== SVG ikone ===== */
+.icon { display: inline-block; flex: none; vertical-align: -0.2em; }
+button .icon, a .icon { vertical-align: -0.22em; }
+button:has(> .icon:only-child) { display: inline-grid; place-items: center; }
+.alert:has(> .icon:first-child) { display: flex; align-items: flex-start; gap: .5rem; }
+.alert > .icon:first-child { margin-top: .1em; }
+.cal-ev .icon { color: var(--ok); }
 .hamburger {
   width: 42px; height: 42px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2);
   display: grid; place-items: center; cursor: pointer; color: var(--text);
@@ -83,7 +91,7 @@ a { color: var(--accent); }
 }
 .nav-link:hover { background: var(--surface-2); }
 .nav-link.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
-.nav-link .ico { width: 1.4rem; text-align: center; }
+.nav-link .ico { width: 1.4rem; display: grid; place-items: center; }
 .drawer footer { padding: 1rem; border-top: 1px solid var(--border); display: grid; gap: .75rem; }
 .page { max-width: 1100px; margin: 0 auto; padding: 1.25rem 1rem 4rem; }
 
@@ -159,3 +167,100 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .topbar, .drawer, .overlay, .no-print { display: none !important; }
   .qr-sheet { break-inside: avoid; }
 }
+
+/* ===== Lozinka s prikazom ===== */
+.pw-field { position: relative; display: block; }
+.pw-field > input { width: 100%; padding-right: 2.75rem; color: var(--text); font-weight: 400; font-size: 1rem; }
+.pw-toggle { position: absolute; right: .3rem; top: 50%; transform: translateY(-50%); background: none; border: none;
+  padding: .35rem; color: var(--muted); display: grid; place-items: center; border-radius: 8px; }
+.pw-toggle:hover { color: var(--text); filter: none; }
+.verify-box { text-align: center; display: grid; gap: .75rem; justify-items: center; }
+.verify-box .icon { color: var(--accent); }
+
+/* ===== Brisanje računa ===== */
+button.danger-solid { background: var(--danger); color: #fff; border-color: transparent; }
+.danger-zone { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
+.danger-zone h2 { color: var(--danger); }
+
+/* ===== Kotizacija ===== */
+label.check { display: flex; align-items: center; gap: .5rem; font-weight: 600; font-size: .9rem; color: var(--text); }
+label.check input { width: auto; }
+.fee-sum { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.fee-sum > div { background: var(--surface-2); border-radius: 10px; padding: .6rem .8rem; }
+.fee-sum .v { font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; }
+
+/* ===== Formacija ekipe (teren s linijama igrača) ===== */
+.pitch {
+  display: grid; gap: .5rem; align-content: space-between;
+  min-height: 420px; padding: 1rem; border-radius: 14px;
+  background: linear-gradient(to top, color-mix(in srgb, var(--ok) 22%, var(--surface)), color-mix(in srgb, var(--ok) 10%, var(--surface)));
+  border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--border));
+  position: relative; overflow: hidden;
+}
+/* sredina terena i kazneni prostor – samo orijentacija, bez slika */
+.pitch::before, .pitch::after {
+  content: ''; position: absolute; left: 50%; transform: translateX(-50%);
+  border: 2px solid color-mix(in srgb, var(--ok) 40%, transparent); pointer-events: none;
+}
+.pitch::before { top: 50%; width: 92px; height: 92px; border-radius: 50%; margin-top: -46px; }
+.pitch::after { bottom: -2px; width: 52%; height: 64px; border-radius: 6px 6px 0 0; }
+.pitch-line { display: flex; justify-content: center; gap: .5rem; flex-wrap: wrap; position: relative; z-index: 1; }
+.pitch-line.empty-line { min-height: 2.2rem; }
+.pitch-line .line-tag {
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  font-size: .7rem; font-weight: 700; color: var(--muted); letter-spacing: .04em;
+}
+.jersey {
+  display: grid; justify-items: center; gap: .15rem; min-width: 72px; max-width: 92px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: .35rem .4rem; box-shadow: var(--shadow); text-align: center;
+}
+.jersey .num {
+  display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-contrast); font-weight: 800; font-size: .8rem;
+}
+.jersey .nm { font-size: .72rem; line-height: 1.15; overflow-wrap: anywhere; }
+.formation-label { font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
+
+/* Tijek utakmice: golovi po minutama. */
+.timeline { list-style: none; display: grid; gap: .1rem; }
+.timeline li { display: flex; align-items: center; gap: .6rem; padding: .45rem .2rem; border-bottom: 1px solid var(--border); }
+.timeline li:last-child { border-bottom: none; }
+.timeline .icon { color: var(--accent); flex: none; }
+.timeline .min { width: 2.6rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; font-weight: 700; }
+.timeline .grow .icon { color: var(--muted); }
+/* Poveznica u obliku značke (npr. prijelaz na prošlogodišnje izdanje turnira). */
+a.badge { text-decoration: none; }
+a.badge:hover { background: var(--accent-soft); color: var(--accent); }
+/* Strijelci uz redak utakmice (ikona + imena). */
+.scorers { display: flex; gap: .35rem; align-items: baseline; font-size: .8rem; color: var(--muted); }
+.scorers .icon { color: var(--accent); align-self: center; }
+.scorers span { overflow-wrap: anywhere; }
+
+/* --- Ždrijeb eliminacije --- */
+.bracket {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: .4rem;
+}
+.bracket-round {
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+  justify-content: space-around;
+  min-width: 15rem;
+  flex: 1;
+}
+.bracket-round h3 { margin: 0; text-transform: uppercase; letter-spacing: .04em; }
+.bracket-match {
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+  padding: .55rem .7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.bracket-match.needs-winner { border-color: var(--danger); }
+.bracket-match .num { font-variant-numeric: tabular-nums; }

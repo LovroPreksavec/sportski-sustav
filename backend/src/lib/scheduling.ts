@@ -19,7 +19,7 @@ export interface SlotInput {
  * MORA se pozvati unutar transakcije (tx()).
  */
 export async function scheduleMatch(c: PoolClient, s: SlotInput): Promise<void> {
-  const { rows } = await c.query<{ home_team_id: string; away_team_id: string; status: string }>(
+  const { rows } = await c.query<{ home_team_id: string | null; away_team_id: string | null; status: string }>(
     'SELECT home_team_id, away_team_id, status FROM matches WHERE id = $1 FOR UPDATE', [s.matchId]);
   const m = rows[0];
   if (!m) throw new HttpError(404, 'Utakmica ne postoji.');
@@ -38,9 +38,11 @@ export async function scheduleMatch(c: PoolClient, s: SlotInput): Promise<void> 
   await c.query(
     `UPDATE matches SET venue_id = $2, starts_at = $3, ends_at = $4, referee_id = $5 WHERE id = $1`,
     [s.matchId, s.venueId, s.startsAt, s.endsAt, s.refereeId ?? null]);
-  await c.query(
-    `INSERT INTO team_slots(match_id, team_id, during) VALUES ($1,$2,$4::tstzrange), ($1,$3,$4::tstzrange)`,
-    [s.matchId, m.home_team_id, m.away_team_id, during]);
+  // U eliminaciji se ekipa zna tek kad prethodna utakmica završi – zauzima se samo poznata.
+  for (const teamId of [m.home_team_id, m.away_team_id].filter((id): id is string => !!id)) {
+    await c.query('INSERT INTO team_slots(match_id, team_id, during) VALUES ($1,$2,$3::tstzrange)',
+      [s.matchId, teamId, during]);
+  }
   await c.query(
     `INSERT INTO bookings(venue_id, user_id, match_id, title, during)
      VALUES ($1, $2, $3, 'Utakmica', $4::tstzrange)`,
@@ -99,10 +101,13 @@ const overlaps = (list: Busy[] | undefined, s: number, e: number) => !!list?.som
  * pa konflikt koji uhvati baza ne ruši cijelu operaciju.
  */
 export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoScheduleOpts) {
+  // Utakmice eliminacije kojima se ekipe još ne znaju ne idu u raspored – nema koga zauzeti.
   const matches = (await c.query<{ id: string; home_team_id: string; away_team_id: string }>(
     `SELECT id, home_team_id, away_team_id FROM matches
-      WHERE league_id = $1 AND starts_at IS NULL AND status = 'scheduled' ORDER BY round, id`, [leagueId])).rows;
-  if (!matches.length) return { scheduled: 0, unscheduled: 0 };
+      WHERE league_id = $1 AND starts_at IS NULL AND status = 'scheduled'
+        AND home_team_id IS NOT NULL AND away_team_id IS NOT NULL
+      ORDER BY round, id`, [leagueId])).rows;
+  if (!matches.length) return { scheduled: 0, unscheduled: 0, matchIds: [] as string[] };
 
   const venueBusy = new Map<string, Busy[]>();
   const teamBusy = new Map<string, Busy[]>();
@@ -139,6 +144,7 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
 
   let scheduled = 0;
   let sp = 0;
+  const matchIds: string[] = [];
   for (const m of matches) {
     let placed = false;
     for (const slot of slots) {
@@ -154,7 +160,7 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
           await c.query(`RELEASE SAVEPOINT ${name}`);
           (venueBusy.get(venueId) ?? venueBusy.set(venueId, []).get(venueId)!).push({ start: s, end: e });
           for (const t of [m.home_team_id, m.away_team_id]) (teamBusy.get(t) ?? teamBusy.set(t, []).get(t)!).push({ start: s, end: e });
-          scheduled++; placed = true;
+          scheduled++; placed = true; matchIds.push(m.id);
           break;
         } catch (err) {
           await c.query(`ROLLBACK TO SAVEPOINT ${name}`);
@@ -164,5 +170,5 @@ export async function autoSchedule(c: PoolClient, leagueId: string, o: AutoSched
       if (placed) break;
     }
   }
-  return { scheduled, unscheduled: matches.length - scheduled };
+  return { scheduled, unscheduled: matches.length - scheduled, matchIds };
 }

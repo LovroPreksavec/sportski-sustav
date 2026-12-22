@@ -25,6 +25,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof ZodError) {
     return res.status(400).json({ error: 'Neispravni podaci.', details: err.flatten() });
   }
+  // Tijelo zahtjeva prelazi limit (express.json limit) ili je neispravan JSON.
+  const bodyErr = err as { type?: string; status?: number; statusCode?: number };
+  if (bodyErr.type === 'entity.too.large') return res.status(413).json({ error: 'Zahtjev je prevelik.' });
+  if ((bodyErr.status ?? bodyErr.statusCode) === 400 && bodyErr.type) return res.status(400).json({ error: 'Neispravan zahtjev.' });
+
   const pgErr = err as { code?: string; constraint?: string };
   if (pgErr.code === '23P01') { // exclusion_violation => konflikt termina
     return res.status(409).json({

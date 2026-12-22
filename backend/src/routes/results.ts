@@ -3,11 +3,14 @@ import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
-import { requireAuth, requireRole, type AuthUser } from '../lib/auth.js';
+import { requireAuth, type AuthUser } from '../lib/auth.js';
 import { pushToUsers } from '../lib/notify.js';
+import { advanceWinners, maybeSeedKnockout } from '../lib/tournament.js';
 
 export const results = Router();
-const refereeOnly = [requireAuth, requireRole('referee')];
+// Rezultat unosi sudac utakmice ili voditelj natjecanja; provjera je u applyResult,
+// jer tek ondje znamo čije je natjecanje.
+const resultEntry = [requireAuth];
 
 const opSchema = z.object({
   opId: z.string().min(8).max(100),                // jedinstven id operacije generiran na uređaju
@@ -24,7 +27,7 @@ export type OpOutcome = 'applied' | 'duplicate' | 'stale';
  * Primjena jednog unosa rezultata. Pravila sinkronizacije:
  *  - idempotentno: isti opId se nikad ne primjenjuje dvaput (ponovni pokušaj nakon prekida mreže je siguran);
  *  - last-write-wins po vremenu unosa na uređaju (recordedAt): stariji unos ne briše noviji;
- *  - odigrana utakmica može se ispraviti samo od organizatora.
+ *  - odigrana utakmica može se ispraviti samo od voditelja natjecanja.
  */
 export async function applyResult(c: PoolClient, user: AuthUser, op: ResultOp): Promise<{ outcome: OpOutcome; teamIds?: string[] }> {
   const first = await c.query(
@@ -32,10 +35,15 @@ export async function applyResult(c: PoolClient, user: AuthUser, op: ResultOp): 
   if (!first.rowCount) return { outcome: 'duplicate' };
 
   const m = (await c.query(
-    'SELECT referee_id, status, result_at, home_team_id, away_team_id FROM matches WHERE id = $1 FOR UPDATE', [op.matchId])).rows[0];
+    `SELECT m.referee_id, m.status, m.result_at, m.home_team_id, m.away_team_id, m.league_id, m.phase,
+            l.owner_id
+       FROM matches m JOIN leagues l ON l.id = m.league_id
+      WHERE m.id = $1 FOR UPDATE OF m`, [op.matchId])).rows[0];
   if (!m) throw new HttpError(404, 'Utakmica ne postoji.');
-  if (user.role !== 'organizer' && m.referee_id !== user.id) throw new HttpError(403, 'Niste dodijeljeni kao sudac ove utakmice.');
-  if (m.status === 'finished' && user.role !== 'organizer') {
+  // Voditelj natjecanja je globalni organizator ili vlasnik tog turnira.
+  const isManager = user.role === 'organizer' || (!!m.owner_id && m.owner_id === user.id);
+  if (!isManager && m.referee_id !== user.id) throw new HttpError(403, 'Niste dodijeljeni kao sudac ove utakmice.');
+  if (m.status === 'finished' && !isManager) {
     // Završen rezultat ne mijenja se naknadno sudačkim unosom (npr. kasno sinkronizirani stariji unos).
     return { outcome: 'stale' };
   }
@@ -45,20 +53,31 @@ export async function applyResult(c: PoolClient, user: AuthUser, op: ResultOp): 
   await c.query(
     `UPDATE matches SET home_score = $2, away_score = $3, status = $4, result_at = $5 WHERE id = $1`,
     [op.matchId, op.homeScore, op.awayScore, op.status, at]);
+
+  if (op.status === 'finished') {
+    // Eliminacija: pobjednik ide u sljedeće kolo. Kombinirani format: kad ligaška faza završi,
+    // eliminacija se popuni iz tablice.
+    await advanceWinners(c, op.matchId);
+    if (m.phase === 'league') await maybeSeedKnockout(c, m.league_id);
+  }
   return { outcome: 'applied', teamIds: op.status === 'finished' ? [m.home_team_id, m.away_team_id] : undefined };
 }
 
 async function notifyFinished(matchId: string, teamIds: string[]) {
   const { rows } = await pool.query(
-    `SELECT h.name AS h, a.name AS a, m.home_score, m.away_score,
+    `SELECT COALESCE(h.name, 'nepoznata ekipa') AS h, COALESCE(a.name, 'nepoznata ekipa') AS a,
+            m.home_score, m.away_score,
             (SELECT array_agg(captain_id) FROM teams WHERE id = ANY($2) AND captain_id IS NOT NULL) AS captains
-       FROM matches m JOIN teams h ON h.id = m.home_team_id JOIN teams a ON a.id = m.away_team_id WHERE m.id = $1`,
+       FROM matches m
+       LEFT JOIN teams h ON h.id = m.home_team_id
+       LEFT JOIN teams a ON a.id = m.away_team_id
+      WHERE m.id = $1`,
     [matchId, teamIds]);
   const r = rows[0];
   if (r?.captains?.length) await pushToUsers(r.captains, 'Konačni rezultat', `${r.h} ${r.home_score} : ${r.away_score} ${r.a}`, { type: 'result', matchId });
 }
 
-results.post('/matches/:id/result', ...refereeOnly, wrap(async (req, res) => {
+results.post('/matches/:id/result', ...resultEntry, wrap(async (req, res) => {
   const op = opSchema.parse({ ...req.body, matchId: req.params.id });
   const r = await tx((c) => applyResult(c, req.user!, op));
   const { rows } = await pool.query('SELECT id, status, home_score, away_score FROM matches WHERE id = $1', [op.matchId]);
@@ -67,7 +86,7 @@ results.post('/matches/:id/result', ...refereeOnly, wrap(async (req, res) => {
 }));
 
 /** Skupna sinkronizacija offline reda čekanja. Svaka operacija ima svoj ishod, jedna greška ne blokira ostale. */
-results.post('/sync/results', ...refereeOnly, wrap(async (req, res) => {
+results.post('/sync/results', ...resultEntry, wrap(async (req, res) => {
   const { ops } = z.object({ ops: z.array(z.unknown()).max(200) }).parse(req.body);
   const out: { opId?: string; outcome: OpOutcome | 'error'; error?: string }[] = [];
   const toNotify: [string, string[]][] = [];

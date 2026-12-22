@@ -18,7 +18,8 @@ export default function Users() {
   return (
     <div className="stack">
       <h1>Korisnici i uloge</h1>
-      <p className="muted">Organizator upravlja svime. Kapetan rezervira termine za svoju ekipu. Sudac unosi rezultate dodijeljenih utakmica.</p>
+      <p className="muted">Novi računi dobivaju ulogu <strong>Korisnik</strong>: prate lige, raspored, tablice i rezultate, ali ne rezerviraju termine.
+        Kapetan rezervira termine za svoju ekipu. Sudac unosi rezultate dodijeljenih utakmica. Organizator upravlja svime.</p>
       <ErrorBox msg={error || users.error} />
       <div className="card table-wrap"><table>
         <thead><tr><th>Ime</th><th>Email</th><th>Registriran</th><th>Uloga</th></tr></thead>

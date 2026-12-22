@@ -6,7 +6,8 @@ import { get, type Match } from '../api';
 import { useAuth } from '../auth';
 import { subscribePending, type ResultOp } from '../offline';
 import { useTheme } from '../theme';
-import { Banner, Card, Empty, fmt, Muted, T } from '../ui';
+import { Banner, Btn, Card, Empty, fmt, Muted, T } from '../ui';
+import { Icon } from '../icons';
 
 const CACHE = 'matches_cache_v1';
 
@@ -26,12 +27,14 @@ export default function MatchesScreen() {
   const [offline, setOffline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const canScore = user?.role === 'referee' || user?.role === 'organizer';
+  // Kapetan i sudac vide svoje utakmice; organizator i obični korisnik cijelo natjecanje.
+  const onlyMine = user?.role === 'captain' || user?.role === 'referee';
 
   useEffect(() => subscribePending(setPending), []);
 
   const load = useCallback(async () => {
     try {
-      const m = await get<Match[]>(`/matches?mine=${user?.role !== 'organizer'}`);
+      const m = await get<Match[]>(`/matches?mine=${onlyMine}`);
       setMatches(m); setOffline(false);
       await AsyncStorage.setItem(CACHE, JSON.stringify(m));
     } catch { // bez mreže: prikaži zadnje poznate utakmice da se rezultat može unositi i offline
@@ -39,7 +42,7 @@ export default function MatchesScreen() {
       const c = await AsyncStorage.getItem(CACHE);
       if (c) setMatches(JSON.parse(c));
     }
-  }, [user?.role]);
+  }, [onlyMine]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const shown = applyPending(matches, pending)
@@ -49,10 +52,10 @@ export default function MatchesScreen() {
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 16, gap: 12 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
       {offline && <Banner kind="warn">Offline – prikazani su zadnji učitani podaci. Rezultate i dalje možeš unositi.</Banner>}
-      {pending.length > 0 && <Banner kind="info">⏳ {pending.length} unos(a) čeka sinkronizaciju</Banner>}
+      {pending.length > 0 && <Banner kind="info" icon="clock">{pending.length} unos(a) čeka sinkronizaciju</Banner>}
       {shown.length === 0 && <Empty>Nema utakmica.</Empty>}
       {shown.map((m) => (
-        <Pressable key={m.id} disabled={!canScore || m.status === 'finished'} onPress={() => nav.navigate('Result', { match: m })}>
+        <Pressable key={m.id} onPress={() => nav.navigate('Match', { matchId: m.id })}>
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Muted>{m.league_name} · {m.round}. kolo</Muted>
@@ -65,7 +68,13 @@ export default function MatchesScreen() {
               <T bold style={{ flex: 1, textAlign: 'right' }}>{m.away_name}</T>
             </View>
             <Muted>{fmt(m.starts_at)} · {m.venue_name ?? 'teren nije određen'}</Muted>
-            {canScore && m.status !== 'finished' && <T style={{ color: p.accent }}>Dodirni za unos rezultata →</T>}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Icon name="ball" size={16} color={p.accent} />
+              <T style={{ color: p.accent }}>Dodirni za tijek utakmice i statistiku</T>
+            </View>
+            {canScore && m.status !== 'finished' && (
+              <Btn kind="ghost" title="Unos rezultata" onPress={() => nav.navigate('Result', { match: m })} />
+            )}
           </Card>
         </Pressable>
       ))}

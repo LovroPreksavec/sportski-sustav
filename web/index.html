@@ -6,10 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#2563eb" />
     <title>TerenLiga – sportski sustav</title>
-    <script>
-      // Primijeni spremljenu temu prije prvog crtanja (bez bljeska pogrešne teme).
-      try { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'svjetla'; } catch {}
-    </script>
+    <!-- Primijeni spremljenu temu prije prvog crtanja (vanjska datoteka zbog CSP-a). -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
