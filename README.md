@@ -103,6 +103,41 @@ Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika 
 
 > `attack.py` je za testiranje nad **vlastitom** instancom: `python3 backend/security/attack.py` (traži pokrenut API na `localhost:4100` s demo podacima).
 
+## Turnir koji vodi korisnik, formati i preglednost
+**Turnir može napraviti svaki prijavljeni korisnik** (web → *Natjecanja* → **Novi turnir**, mobitel → *Lige* →
+**Napravi svoj turnir**). Tko ga napravi, **vodi ga kao organizator – ali samo njega**: dodaje ekipe, izvlači
+ždrijeb, raspoređuje termine, rješava prijave i unosi rezultate i tijek utakmica. Globalna uloga mu se pritom
+ne mijenja; na tuđim natjecanjima i dalje samo gleda. Globalne ekipe i tereni ostaju u domeni organizatora sustava.
+
+### Načini igranja
+| Format | Kako teče | Pobjednik |
+|---|---|---|
+| **Liga** | svatko protiv svakoga (jedno- ili dvokružno) | prvi na tablici |
+| **Eliminacija** | tko izgubi, ispada; neobavezna utakmica za 3. mjesto (gubitnici polufinala) | pobjednik finala |
+| **Liga + eliminacija** | ligaška faza u kojoj svaka ekipa odigra zadani broj utakmica, pa najbolji s tablice prelaze u eliminaciju (po uzoru na noviji format Lige prvaka) | pobjednik finala |
+
+- **Ždrijeb** se slaže klasično: broj mjesta je prva potencija dvojke koja prima sve prijavljene, a višak su
+  **slobodni prolazi** koje dobivaju najbolji nositelji – tako se nositelji 1 i 2 mogu sresti tek u finalu.
+  Slobodan prolaz ne stvara utakmicu, ekipa jednostavno čeka u idućem kolu.
+- Utakmica eliminacije **smije biti bez ekipa**: dok se par ne zna, umjesto imena stoji „pobjednik ranije
+  utakmice" ili „2. s tablice". Čim utakmica završi, pobjednik se sam upisuje u sljedeće kolo.
+- **Neriješeno u eliminaciji ne prolazi.** Dok nisu upisani jedanaesterci, pobjednika nema – kartica *Ždrijeb*
+  i popis *Konflikti* to javljaju, a voditelj ih upisuje u par dodira.
+- U kombiniranom formatu se **eliminacija popuni iz tablice sama** čim ligaška faza završi (prije toga je
+  dostupan gumb *Popuni sada*). Tablica broji **samo ligašku fazu** – utakmice eliminacije u nju ne ulaze.
+
+### Preglednost
+| Postavka | Tko vidi turnir |
+|---|---|
+| **Javno** *(zadano)* | svatko; turnir je na popisu natjecanja |
+| **Privatno** | samo voditelj i sudionici (kapetani prijavljenih ekipa, prijavitelji, dodijeljeni suci) |
+| **Preko poveznice** | tko ima poveznicu s tokenom; turnir **nije** na popisu |
+
+Nedostupan turnir vraća **404, a ne 403** – privatni turnir ne odaje ni to da postoji, pa se iz popisa ne može
+iščitati tko što organizira. Na privatni turnir se ne može ni prijaviti ekipa; poveznica vrijedi kao pozivnica.
+Voditelj u kartici *Ekipe* kopira poveznicu ili **izda novu** (čime stara prestaje vrijediti). Token vidi samo
+voditelj – dijeljeni odgovor ga ne sadrži.
+
 ## Kotizacija (opcionalno)
 Pri stvaranju lige/turnira organizator može uključiti **kotizaciju** (iznos po ekipi, valuta i čemu služi).
 Po defaultu je **isključena** – školska i besplatna natjecanja je ne vide nigdje u sučelju. Klupski i ulični
@@ -211,24 +246,33 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 
 ## Uloge
 Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može pokvariti; ostale dodjeljuje organizator.
+Uz globalne uloge postoji i **voditelj turnira**: tko napravi turnir, vodi ga – ali samo njega.
 
 | | Organizator | Kapetan | Sudac | Korisnik *(zadano)* |
 |---|---|---|---|---|
-| Lige, ekipe, tereni, raspored, korisnici | ✅ | – | – | – |
+| Globalne ekipe, tereni, korisnici | ✅ | – | – | – |
+| **Svoj turnir: ekipe, ždrijeb, raspored, prijave, rezultati, preglednost** | ✅ *(svi turniri)* | ✅ | ✅ | ✅ |
+| Tuđi turnir: bilo kakva izmjena | ✅ | – | – | – |
 | Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – | – |
 | Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
 | Tijek utakmice (golovi i asistencije) | ✅ | – | – | – |
 | Check-in | ✅ | ✅ | ✅ | – |
-| Prihvaćanje prijava ekipa, format natjecanja | ✅ | – | – | – |
+| Prihvaćanje prijava ekipa, format natjecanja | ✅ *(svi)* | – | – | – |
 | Sastav i formacija ekipe | ✅ | ✅ (svoja ekipa) | – | – |
 | Prijava ekipe na turnir *(time postaje kapetan)* | ✅ | ✅ | ✅ | ✅ |
 | Prijava štete, praćenje slobodnog termina | ✅ | ✅ | ✅ | ✅ |
-| Pregled liga, tablica, rasporeda, sastava i rezultata | ✅ | ✅ | ✅ | ✅ |
+| Pregled liga, tablica, ždrijeba, rasporeda, sastava i rezultata | ✅ | ✅ | ✅ | ✅ (prema preglednosti turnira) |
 | Pregled tijeka utakmice i statistike igrača | ✅ | ✅ | ✅ | ✅ |
 
 ## Kako rade „mišići"
 - **Dupli booking:** EXCLUDE constraint + transakcije (`backend/src/lib/scheduling.ts`, `routes/bookings.ts`); greška baze `23P01` → HTTP 409 s razumljivom porukom.
 - **Parovi:** round-robin (`lib/fixtures.ts`), jedno/dvokružno, neparan broj ekipa → slobodno kolo.
+- **Ždrijeb i formati:** `lib/brackets.ts` je čista logika (redoslijed nositelja, slobodni prolazi, nazivi kola,
+  tko ide dalje), a `lib/tournament.ts` je upisuje u bazu i vodi ždrijeb. Utakmica pamti odakle joj stižu ekipe
+  (`home_source_id` + `winner`/`loser`, ili `home_seed` za mjesto s tablice), pa se pobjednik propagira jednim
+  `UPDATE`-om i samo u utakmice koje još nisu počele – ispravak starog rezultata ne mijenja odigrano.
+- **Preglednost:** `lib/access.ts` je jedno mjesto na kojem se odlučuje tko što vidi i tko vodi natjecanje
+  (`leagueAccess`/`matchAccess` middleware + uvjet `visibleLeagues()` za popise). Nedostupan turnir vraća 404.
 - **Automatski raspored:** traži slobodne termine kroz više terena/dana, svaki pokušaj u SAVEPOINT-u.
 - **Tablica:** računa se uvijek iz odigranih utakmica po pravilima lige (bodovi za W/D/L), pa promjena pravila vrijedi odmah.
 - **Formacija:** `lib/formation.ts` broji igrače prve postave po linijama i uspoređuje ih s formatom natjecanja,
