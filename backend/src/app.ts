@@ -8,6 +8,8 @@ import { auth, users } from './routes/auth.js';
 import { venues } from './routes/venues.js';
 import { bookings, watches, checkin } from './routes/bookings.js';
 import { teams, leagues, matches } from './routes/leagues.js';
+import { players } from './routes/players.js';
+import { applications } from './routes/applications.js';
 import { results } from './routes/results.js';
 import { equipment, damage } from './routes/equipment.js';
 import { pool } from './db.js';
@@ -33,8 +35,10 @@ export function createApp() {
   api.use('/watches', watches);
   api.use('/checkin', checkin);
   api.use('/teams', teams);
+  api.use('/teams', players);      // /teams/:id (prikaz ekipe), igrači i formacija
   api.use('/leagues', leagues);
   api.use('/matches', matches);
+  api.use('/applications', applications);   // prijave ekipa na natjecanje
   api.use('/', results);          // /matches/:id/result i /sync/results (sudac)
   api.use('/equipment', equipment);
   api.use('/damage-reports', damage);

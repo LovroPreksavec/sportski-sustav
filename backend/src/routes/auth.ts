@@ -47,7 +47,7 @@ auth.post('/register', limiter, wrap(async (req, res) => {
     const first = (await c.query('SELECT 1 FROM users LIMIT 1')).rowCount === 0;
     const { rows } = await c.query(
       `INSERT INTO users(email, name, password_hash, role) VALUES ($1,$2,$3,$4) RETURNING id, email, name, role`,
-      [b.email, b.name, hash, first ? 'organizer' : 'captain']); // prvi korisnik = organizator
+      [b.email, b.name, hash, first ? 'organizer' : 'viewer']); // prvi korisnik = organizator, ostali obični korisnici
     return rows[0];
   });
   // Bez tokena: prijava je moguća tek nakon potvrde emaila.
@@ -176,7 +176,7 @@ users.get('/', wrap(async (_req, res) => {
 }));
 
 users.patch('/:id/role', wrap(async (req, res) => {
-  const { role } = z.object({ role: z.enum(['organizer', 'captain', 'referee']) }).parse(req.body);
+  const { role } = z.object({ role: z.enum(['viewer', 'organizer', 'captain', 'referee']) }).parse(req.body);
   if (req.params.id === req.user!.id && role !== 'organizer') {
     throw new HttpError(400, 'Ne možete sami sebi ukloniti ulogu organizatora.');
   }
@@ -185,9 +185,9 @@ users.patch('/:id/role', wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 
-// Popis sudaca/kapetana (za dropdown pri dodjeli) dostupan organizatoru.
+// Popis korisnika po ulozi (za dropdown pri dodjeli) dostupan organizatoru.
 users.get('/by-role/:role', wrap(async (req, res) => {
-  const role = z.enum(['organizer', 'captain', 'referee']).parse(req.params.role);
+  const role = z.enum(['viewer', 'organizer', 'captain', 'referee']).parse(req.params.role);
   const { rows } = await pool.query('SELECT id, name, email FROM users WHERE role = $1 AND deleted_at IS NULL ORDER BY name', [role]);
   res.json(rows);
 }));

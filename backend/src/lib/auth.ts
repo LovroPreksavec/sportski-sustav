@@ -4,7 +4,8 @@ import { config } from '../config.js';
 import { HttpError } from './errors.js';
 import { pool } from '../db.js';
 
-export type Role = 'organizer' | 'captain' | 'referee';
+/** 'viewer' = obični korisnik (zadana uloga): pregled liga, rasporeda i rezultata, bez rezervacija. */
+export type Role = 'organizer' | 'captain' | 'referee' | 'viewer';
 export interface AuthUser { id: string; role: Role; }
 
 declare module 'express-serve-static-core' {

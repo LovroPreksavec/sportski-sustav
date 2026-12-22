@@ -165,3 +165,38 @@ export function verificationMail(to: string, name: string, link: string): Mail {
 </div>`,
   };
 }
+
+// --- Prijave ekipa na turnir ---
+
+/** Organizatoru: stigla je nova prijava ekipe (sastav i potvrdu uplate pregledava u aplikaciji). */
+export function applicationReceivedMail(to: string, name: string, teamName: string, leagueName: string): Mail {
+  return {
+    to,
+    subject: `Nova prijava ekipe: ${teamName}`,
+    text: `Bok ${name},\n\nekipa "${teamName}" prijavila se na natjecanje "${leagueName}".\n\nSastav i potvrdu uplate pregledaj u web aplikaciji: Lige → ${leagueName} → Prijave.`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p>ekipa <strong>${esc(teamName)}</strong> prijavila se na natjecanje <strong>${esc(leagueName)}</strong>.</p>
+  <p style="font-size:13px;color:#5b6678">Sastav i potvrdu uplate pregledaj u web aplikaciji: Lige → ${esc(leagueName)} → Prijave.</p>`),
+  };
+}
+
+/** Prijavitelju: odluka organizatora o prijavi. */
+export function applicationDecisionMail(
+  to: string, name: string, teamName: string, leagueName: string, approved: boolean, note: string | null,
+): Mail {
+  const headline = approved
+    ? `Ekipa "${teamName}" prihvaćena je na natjecanje "${leagueName}".`
+    : `Prijava ekipe "${teamName}" na natjecanje "${leagueName}" nije prihvaćena.`;
+  const extra = approved
+    ? 'Kao kapetan možeš složiti sastav i formaciju u aplikaciji.'
+    : 'Prijavu možeš ponoviti nakon dogovora s organizatorom.';
+  return {
+    to,
+    subject: approved ? `Prijava prihvaćena: ${teamName}` : `Prijava nije prihvaćena: ${teamName}`,
+    text: `Bok ${name},\n\n${headline}\n${note ? `\nPoruka organizatora: ${note}\n` : ''}\n${extra}`,
+    html: wrapHtml(`  <p>Bok ${esc(name)},</p>
+  <p style="font-size:17px;font-weight:700">${esc(headline)}</p>
+  ${note ? `<p>Poruka organizatora: ${esc(note)}</p>` : ''}
+  <p style="font-size:13px;color:#5b6678">${esc(extra)}</p>`),
+  };
+}

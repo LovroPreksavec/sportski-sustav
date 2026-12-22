@@ -13,7 +13,9 @@ teams.use(requireAuth);
 
 teams.get('/', wrap(async (_req, res) => {
   const { rows } = await pool.query(
-    `SELECT t.id, t.name, t.captain_id, u.name AS captain_name FROM teams t LEFT JOIN users u ON u.id = t.captain_id ORDER BY t.name`);
+    `SELECT t.id, t.name, t.captain_id, u.name AS captain_name,
+            (SELECT count(*) FROM players p WHERE p.team_id = t.id)::int AS player_count
+       FROM teams t LEFT JOIN users u ON u.id = t.captain_id ORDER BY t.name`);
   res.json(rows);
 }));
 teams.post('/', requireRole('organizer'), wrap(async (req, res) => {
@@ -38,6 +40,12 @@ export const leagues = Router();
 leagues.use(requireAuth);
 
 /** Postavke kotizacije. Kotizacija je opcionalna – bez nje se liga ponaša kao i dosad. */
+/** Format ekipe: koliko igrača je u polju i igra li se s vratarom (10+1, 5+1, 5+0…). */
+const formatSettings = z.object({
+  outfieldPlayers: z.number().int().min(1).max(10).default(10),
+  hasGoalkeeper: z.boolean().default(true),
+});
+
 const feeSettings = z.object({
   feeEnabled: z.boolean().default(false),
   feeAmount: z.number().min(0).max(1_000_000).default(0),
@@ -71,13 +79,14 @@ leagues.post('/', requireRole('organizer'), wrap(async (req, res) => {
     pointsDraw: z.number().int().min(0).max(10).default(1),
     pointsLoss: z.number().int().min(0).max(10).default(0),
     rounds: z.union([z.literal(1), z.literal(2)]).default(1),
-  }).merge(feeSettings).parse(req.body);
+  }).merge(feeSettings).merge(formatSettings).parse(req.body);
   const { rows } = await pool.query(
     `INSERT INTO leagues(name, sport, points_win, points_draw, points_loss, rounds,
-                         fee_enabled, fee_amount, fee_currency, fee_note)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+                         fee_enabled, fee_amount, fee_currency, fee_note, outfield_players, has_goalkeeper)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
     [b.name, b.sport, b.pointsWin, b.pointsDraw, b.pointsLoss, b.rounds,
-     b.feeEnabled, b.feeEnabled ? b.feeAmount : 0, b.feeCurrency, b.feeNote ?? null]);
+     b.feeEnabled, b.feeEnabled ? b.feeAmount : 0, b.feeCurrency, b.feeNote ?? null,
+     b.outfieldPlayers, b.hasGoalkeeper]);
   res.status(201).json(rows[0]);
 }));
 
@@ -99,6 +108,16 @@ leagues.put('/:id/rules', requireRole('organizer'), wrap(async (req, res) => {
   const { rows } = await pool.query(
     `UPDATE leagues SET points_win=$2, points_draw=$3, points_loss=$4, name = COALESCE($5, name) WHERE id=$1 RETURNING *`,
     [req.params.id, b.pointsWin, b.pointsDraw, b.pointsLoss, b.name ?? null]);
+  if (!rows[0]) throw new HttpError(404, 'Liga ne postoji.');
+  res.json(rows[0]);
+}));
+
+/** Format ekipe (npr. 10+1 ili 5+1) – iz njega se računa je li formacija ekipe potpuna. */
+leagues.put('/:id/format', requireRole('organizer'), wrap(async (req, res) => {
+  const b = formatSettings.parse(req.body);
+  const { rows } = await pool.query(
+    'UPDATE leagues SET outfield_players = $2, has_goalkeeper = $3 WHERE id = $1 RETURNING *',
+    [req.params.id, b.outfieldPlayers, b.hasGoalkeeper]);
   if (!rows[0]) throw new HttpError(404, 'Liga ne postoji.');
   res.json(rows[0]);
 }));

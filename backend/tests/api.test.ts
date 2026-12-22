@@ -12,7 +12,7 @@ const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?
   return token ? r.set('Authorization', `Bearer ${token}`) : r;
 };
 
-let org = '', cap1 = '', cap2 = '', ref = '', refId = '', cap1Id = '';
+let org = '', cap1 = '', cap2 = '', ref = '', refId = '', cap1Id = '', viewer = '';
 let venueId = '', qr = '';
 const future = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
 
@@ -39,13 +39,19 @@ beforeAll(async () => {
   const o = await register('org@test.hr', 'Organizator');
   expect(o.user.role).toBe('organizer'); // prvi korisnik
   org = o.token;
+  // Novi računi su obični korisnici ('viewer'); uloge dodjeljuje organizator.
   const r1 = await register('k1@test.hr', 'Kapetan Jedan');
   cap1 = r1.token; cap1Id = r1.user.id;
-  cap2 = (await register('k2@test.hr', 'Kapetan Dva')).token;
+  expect(r1.user.role).toBe('viewer');
+  expect((await api('patch', `/users/${cap1Id}/role`, org).send({ role: 'captain' })).status).toBe(200);
+  const r2 = await register('k2@test.hr', 'Kapetan Dva');
+  cap2 = r2.token;
+  expect((await api('patch', `/users/${r2.user.id}/role`, org).send({ role: 'captain' })).status).toBe(200);
   const r = await register('sudac@test.hr', 'Sudac Marko');
   ref = r.token; refId = r.user.id;
   expect((await api('patch', `/users/${refId}/role`, org).send({ role: 'referee' })).status).toBe(200);
   ref = (await api('post', '/auth/login').send({ email: 'sudac@test.hr', password: 'lozinka123' })).body.token;
+  viewer = (await register('gledatelj@test.hr', 'Petra Gledatelj')).token;
   const v = await api('post', '/venues', org).send({ name: 'Dvorana A', kind: 'dvorana' });
   venueId = v.body.id; qr = v.body.qr_token;
 });
@@ -68,7 +74,7 @@ describe('potvrda emaila', () => {
 
     const v = await api('post', '/auth/verify-email').send({ token: second });
     expect(v.status).toBe(200);
-    expect(v.body.user.role).toBe('captain');
+    expect(v.body.user.role).toBe('viewer');   // zadana uloga je obični korisnik
     // jednokratan
     expect((await api('post', '/auth/verify-email').send({ token: second })).status).toBe(400);
     expect((await api('post', '/auth/login').send({ email: 'novi@test.hr', password: 'lozinka123' })).status).toBe(200);
@@ -96,6 +102,20 @@ describe('role-based pristup', () => {
   it('sudac ne može rezervirati teren', async () => {
     const r = await api('post', '/bookings', ref).send({ venueId, startsAt: future(48), endsAt: future(49) });
     expect(r.status).toBe(403);
+  });
+  it('obični korisnik ne rezervira, ali vidi lige, raspored i tablicu', async () => {
+    const r = await api('post', '/bookings', viewer).send({ venueId, startsAt: future(72), endsAt: future(73) });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe('NOT_A_CAPTAIN');
+    expect((await api('get', '/leagues', viewer)).status).toBe(200);
+    expect((await api('get', '/matches', viewer)).status).toBe(200);
+    expect((await api('get', '/teams', viewer)).status).toBe(200);
+    const lg = await api('post', '/leagues', org).send({ name: 'Liga za gledatelje' });
+    expect((await api('get', `/leagues/${lg.body.id}/standings`, viewer)).status).toBe(200);
+    expect((await api('get', `/leagues/${lg.body.id}/matches`, viewer)).status).toBe(200);
+    // ali ne i stvari rezervirane za organizatora
+    expect((await api('get', `/leagues/${lg.body.id}/fees`, viewer)).status).toBe(403);
+    expect((await api('get', '/users', viewer)).status).toBe(403);
   });
 });
 
@@ -265,6 +285,7 @@ describe('brisanje računa', () => {
 
   it('lozinka -> mail s poveznicom -> potvrda: anonimizacija, otkazane rezervacije, sesija prestaje vrijediti', async () => {
     const u = await register('brisi@test.hr', 'Za Brisanje');
+    expect((await api('patch', `/users/${u.user.id}/role`, org).send({ role: 'captain' })).status).toBe(200);
     const b = await api('post', '/bookings', u.token).send({ venueId, startsAt: future(300), endsAt: future(301) });
     expect(b.status).toBe(201);
 
@@ -356,11 +377,11 @@ describe('kotizacija (opcionalna)', () => {
   });
 });
 
-describe('obavijesti izvan aplikacije (email)', () => {
-  /** Mailovi za jednog primatelja, vezani uz konkretnu utakmicu (po nazivu ekipe) i vrstu. */
-  const mailsTo = (email: string, subjectPart: string, marker: string) =>
-    outbox.filter((m) => m.to === email && m.subject.includes(subjectPart) && (m.subject + m.text).includes(marker));
+/** Mailovi za jednog primatelja, vezani uz konkretan predmet i sadržaj (npr. naziv ekipe). */
+const mailsTo = (email: string, subjectPart: string, marker: string) =>
+  outbox.filter((m) => m.to === email && m.subject.includes(subjectPart) && (m.subject + m.text).includes(marker));
 
+describe('obavijesti izvan aplikacije (email)', () => {
   it('podsjetnik prije utakmice ide kapetanima i sucu, i to samo jednom', async () => {
     // Liga s jednom utakmicom: kapetan ekipe je k1@test.hr
     const t1 = (await api('post', '/teams', org).send({ name: 'Podsjetnik A', captainId: cap1Id })).body.id;
@@ -416,5 +437,158 @@ describe('obavijesti izvan aplikacije (email)', () => {
     await new Promise((r) => setTimeout(r, 120));
     expect(mailsTo('k1@test.hr', 'Promjena (', 'Promjena A').length).toBe(1);   // i dalje samo prva
     expect((await api('patch', '/auth/me/preferences', cap1).send({ notifyEmail: true })).status).toBe(200);
+  });
+});
+
+describe('prijava ekipe na turnir', () => {
+  const PDF = Buffer.from('%PDF-1.4 potvrda o uplati kotizacije');
+  let leagueId = '', appId = '', teamId = '', applicant = '', applicantId = '';
+
+  it('obični korisnik prijavi ekipu, postane joj kapetan i priloži potvrdu uplate', async () => {
+    const l = await api('post', '/leagues', org).send({
+      name: 'Ulični turnir 5+1', sport: 'mali nogomet', outfieldPlayers: 5, hasGoalkeeper: true,
+      feeEnabled: true, feeAmount: 40, feeNote: 'nagrade i suci',
+    });
+    expect(l.status).toBe(201);
+    leagueId = l.body.id;
+    expect(l.body.outfield_players).toBe(5);
+
+    const u = await register('prijavitelj@test.hr', 'Luka Prijavitelj');
+    applicant = u.token; applicantId = u.user.id;
+    expect(u.user.role).toBe('viewer');
+
+    const r = await api('post', '/applications', applicant).send({
+      leagueId, teamName: 'Ulični Lavovi', contactPhone: '0911234567', note: 'Plaćeno 40 EUR, potvrda u prilogu.',
+      roster: [
+        { name: 'Vratar Vinko', position: 'GK', shirtNumber: 1 },
+        { name: 'Branič Bruno', position: 'DEF', shirtNumber: 4 },
+        { name: 'Branič Borna', position: 'DEF', shirtNumber: 5 },
+        { name: 'Vezni Vedran', position: 'MID', shirtNumber: 8 },
+        { name: 'Napad Nikola', position: 'FWD', shirtNumber: 9 },
+        { name: 'Napad Noa', position: 'FWD', shirtNumber: 11 },
+        { name: 'Klupa Karlo', position: 'MID', shirtNumber: 14, starter: false },
+      ],
+    });
+    expect(r.status).toBe(201);
+    appId = r.body.id; teamId = r.body.team_id;
+    expect(r.body.status).toBe('pending');
+    expect(r.body.team_name).toBe('Ulični Lavovi');
+    expect(r.body.player_count).toBe(7);
+
+    // prijavitelj je od sada kapetan te ekipe
+    expect((await api('get', '/auth/me', applicant)).body.role).toBe('captain');
+    const team = await api('get', `/teams/${teamId}`, applicant);
+    expect(team.body.captain_id).toBe(applicantId);
+    expect(team.body.canManage).toBe(true);
+
+    // potvrda uplate: prilog ide kao tijelo zahtjeva
+    const up = await api('post', `/applications/${appId}/document?filename=uplatnica.pdf`, applicant)
+      .set('Content-Type', 'application/pdf').send(PDF);
+    expect(up.status).toBe(201);
+    expect(up.body.sizeBytes).toBe(PDF.length);
+
+    const down = await api('get', `/applications/${appId}/document`, org).buffer();
+    expect(down.status).toBe(200);
+    expect(down.headers['content-type']).toContain('application/pdf');
+    expect(Buffer.from(down.body).equals(PDF)).toBe(true);
+  });
+
+  it('odbija nedopuštenu vrstu datoteke i tuđi pristup prijavi', async () => {
+    const bad = await api('post', `/applications/${appId}/document?filename=virus.exe`, applicant)
+      .set('Content-Type', 'application/x-msdownload').send(Buffer.from('MZ'));
+    expect(bad.status).toBe(415);
+    expect((await api('get', `/applications/${appId}`, cap2)).status).toBe(403);
+    expect((await api('get', `/applications/${appId}/document`, cap2)).status).toBe(403);
+    expect((await api('get', `/applications/${appId}`, applicant)).status).toBe(200);
+  });
+
+  it('ista ekipa se ne može prijaviti dvaput', async () => {
+    const again = await api('post', '/applications', applicant).send({ leagueId, teamId });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('ALREADY_APPLIED');
+  });
+
+  it('organizator prihvaća prijavu: ekipa ulazi u ligu i evidentira se kotizacija', async () => {
+    const pending = await api('get', `/applications?leagueId=${leagueId}&status=pending`, org);
+    expect(pending.body).toHaveLength(1);
+    expect(pending.body[0].document_name).toBe('uplatnica.pdf');
+
+    const ok = await api('post', `/applications/${appId}/approve`, org).send({ feePaid: 40, note: 'Uplata vidljiva na izvodu.' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.status).toBe('approved');
+
+    const fees = await api('get', `/leagues/${leagueId}/fees`, org);
+    expect(fees.body.teams).toHaveLength(1);
+    expect(fees.body.teams[0].status).toBe('paid');
+    expect(mailsTo('prijavitelj@test.hr', 'Prijava prihvaćena', 'Ulični Lavovi').length).toBe(1);
+
+    // dvaput se ne rješava
+    expect((await api('post', `/applications/${appId}/approve`, org).send({})).status).toBe(409);
+  });
+
+  it('kapetan slaže formaciju, a tuđi sastav ne dira', async () => {
+    const team = await api('get', `/teams/${teamId}`, applicant);
+    expect(team.body.formation.format).toBe('5+1');
+    expect(team.body.formation.label).toBe('2-1-2');
+    expect(team.body.formation.valid).toBe(true);
+
+    // premještanje veznog u napad: 2-0-3
+    const mid = team.body.players.find((p: { name: string }) => p.name === 'Vezni Vedran');
+    const moved = await api('put', `/teams/${teamId}/lineup`, applicant).send({ players: [{ id: mid.id, position: 'FWD' }] });
+    expect(moved.status).toBe(200);
+    expect(moved.body.formation.label).toBe('2-0-3');
+
+    // klupa u prvu postavu -> igrač viška
+    const bench = team.body.players.find((p: { name: string }) => p.name === 'Klupa Karlo');
+    const over = await api('put', `/teams/${teamId}/lineup`, applicant).send({ players: [{ id: bench.id, starter: true }] });
+    expect(over.body.formation.valid).toBe(false);
+    expect(over.body.formation.problems.join(' ')).toContain('viška');
+
+    // natrag na 2-1-2
+    await api('put', `/teams/${teamId}/lineup`, applicant)
+      .send({ players: [{ id: mid.id, position: 'MID' }, { id: bench.id, starter: false }] });
+
+    expect((await api('put', `/teams/${teamId}/lineup`, cap2).send({ players: [] })).status).toBe(403);
+    expect((await api('post', `/teams/${teamId}/players`, cap2).send({ name: 'Uljez Ivo' })).status).toBe(403);
+    // organizator smije
+    const added = await api('post', `/teams/${teamId}/players`, org).send({ name: 'Rezerva Roko', position: 'DEF', shirtNumber: 2, starter: false });
+    expect(added.status).toBe(201);
+    // broj na dresu je jedinstven u ekipi
+    expect((await api('post', `/teams/${teamId}/players`, org).send({ name: 'Dvojnik Dino', shirtNumber: 2 })).body.code).toBe('SHIRT_TAKEN');
+  });
+
+  it('prijava se odbija s obrazloženjem, a vlastita se može povući', async () => {
+    const u = await register('odbijeni@test.hr', 'Ivo Odbijeni');
+    const r = await api('post', '/applications', u.token).send({ leagueId, teamName: 'Nepozvani' });
+    expect(r.status).toBe(201);
+    const no = await api('post', `/applications/${r.body.id}/reject`, org).send({ note: 'Kotizacija nije uplaćena.' });
+    expect(no.status).toBe(200);
+    expect(no.body.status).toBe('rejected');
+    expect(mailsTo('odbijeni@test.hr', 'Prijava nije prihvaćena', 'Nepozvani').length).toBe(1);
+
+    const w = await register('povucen@test.hr', 'Ana Povučena');
+    const r2 = await api('post', '/applications', w.token).send({ leagueId, teamName: 'Predomislili se' });
+    expect((await api('delete', `/applications/${r2.body.id}`, w.token)).status).toBe(204);
+    expect((await api('get', `/applications/${r2.body.id}`, w.token)).body.status).toBe('withdrawn');
+  });
+
+  it('nakon generiranog rasporeda prijave su zatvorene', async () => {
+    const other = await api('post', '/leagues', org).send({ name: 'Zatvorena liga' });
+    const t1 = (await api('post', '/teams', org).send({ name: 'Zatvorena A' })).body.id;
+    const t2 = (await api('post', '/teams', org).send({ name: 'Zatvorena B' })).body.id;
+    await api('put', `/leagues/${other.body.id}/teams`, org).send({ teamIds: [t1, t2] });
+    await api('post', `/leagues/${other.body.id}/generate`, org);
+    const late = await api('post', '/applications', applicant).send({ leagueId: other.body.id, teamName: 'Zakasnjeli' });
+    expect(late.status).toBe(409);
+    expect(late.body.code).toBe('APPLICATIONS_CLOSED');
+  });
+
+  it('format ekipe se može promijeniti i formacija se preračuna', async () => {
+    const r = await api('put', `/leagues/${leagueId}/format`, org).send({ outfieldPlayers: 10, hasGoalkeeper: true });
+    expect(r.status).toBe(200);
+    const team = await api('get', `/teams/${teamId}`, applicant);
+    expect(team.body.formation.format).toBe('10+1');
+    expect(team.body.formation.valid).toBe(false);          // 5 u polju, a treba 10
+    expect((await api('put', `/leagues/${leagueId}/format`, applicant).send({ outfieldPlayers: 5 })).status).toBe(403);
   });
 });
