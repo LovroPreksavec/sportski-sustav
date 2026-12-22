@@ -37,8 +37,9 @@ npx expo start                # skeniraj QR u Expo Go (ili npm run android / ios
 ```
 > ⚠ `npm test` **briše sve** u shemi `public` baze iz `DATABASE_URL` – koristi zasebnu testnu bazu.
 
-Prvi registrirani korisnik postaje **organizator**; ostali su kapetani dok im organizator ne promijeni ulogu
-(web → Korisnici i uloge). Mobitel se prijavljuje istim računom.
+Prvi registrirani korisnik postaje **organizator**; svi ostali su **obični korisnici** (prate lige, tablice,
+raspored i rezultate) dok im organizator ne dodijeli ulogu kapetana ili suca (web → Korisnici i uloge).
+Mobitel se prijavljuje istim računom.
 
 ## Stalni rad na serveru (testno okruženje)
 Backend s `WEB_DIST=../web/dist` poslužuje i izgrađeni web na istom portu (4100), pa je dovoljan jedan proces.
@@ -111,6 +112,33 @@ Kartica *Kotizacija* u ligi pokazuje zbroj (očekivano / prikupljeno / preostaje
 (plaćeno, djelomično, nije plaćeno) uz bilješku (npr. „gotovina", „prva rata"). Isključivanje kotizacije
 ne briše već evidentirane uplate, a promjena popisa ekipa čuva uplate onih koje ostaju.
 
+## Prijava ekipe na turnir, sastav i formacija
+Ekipe se prijavljuju **same**, bez da ih organizator unosi ručno:
+
+1. Korisnik otvori natjecanje (web → *Lige*, mobitel → *Lige*) i klikne **Prijavi ekipu**: upiše naziv ekipe
+   (ili odabere svoju postojeću), kontakt, poruku i sastav s pozicijama. Ako se naplaćuje kotizacija,
+   priloži **potvrdu uplate** (PDF ili slika, do 5 MB).
+2. Ekipa odmah nastaje i **prijavitelj postaje njezin kapetan** (obični korisnik time dobiva ulogu *Kapetan*),
+   pa može slagati sastav i formaciju bez čekanja.
+3. Organizator u kartici **Prijave** vidi prijavu, preuzme potvrdu uplate i prijavu **prihvati** (ekipa ulazi
+   u natjecanje, uz mogućnost da se kotizacija odmah evidentira kao uplaćena) ili **odbije** uz obrazloženje.
+   Prijavitelj o odluci dobiva email.
+
+Prijave se zatvaraju čim je generiran raspored (ili je natjecanje završeno), jer parovi tada više ne bi bili točni.
+Prijavu se dok čeka odluku može povući, a prilog zamijeniti.
+
+**Format ekipe** je postavka natjecanja: koliko je igrača u polju i igra li se s vratarom – `10+1` (nogomet),
+`5+1` (mali nogomet), `5+0` (bez vratara). Zapisuje se pri stvaranju lige, a mijenja u kartici *Ekipe*.
+
+**Formacija** se ne upisuje nego **proizlazi iz pozicija igrača** prve postave: broj igrača u obrani, veznom
+redu i napadu daje zapis poput `4-3-3` za format 10+1 ili `2-1-2` za format 5+1. Igrači na klupi se ne broje.
+Stranica ekipe crta postavu na terenu i javlja što ne valja („u prvoj postavi nedostaje 2 igrača",
+„nije određen vratar"). Na webu kapetan može upisati željenu formaciju (npr. `4-3-3`) i sustav rasporedi igrače
+po linijama; na mobitelu se pozicija mijenja dodirom.
+
+> Prilozi se čuvaju u bazi (`application_documents.content`), pa jedan backup baze pokriva i dokumente,
+> a nema zasebnog spremišta za podesiti. Dopušteni su PDF, JPEG, PNG, WEBP i HEIC.
+
 ## Obavijesti izvan aplikacije
 Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalje i **email**:
 
@@ -119,6 +147,8 @@ Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalj
 | **Podsjetnik** na utakmicu (zadano 24 h prije) | kapetani obiju ekipa i dodijeljeni sudac |
 | **Termin je određen** / **promjena termina ili dvorane** | kapetani obiju ekipa i sudac |
 | **Praćeni termin se oslobodio** | svi koji su ga pratili |
+| **Nova prijava ekipe** | svi organizatori |
+| **Prijava prihvaćena / nije prihvaćena** | prijavitelj ekipe |
 
 Podsjetnik se za isti termin šalje samo jednom (tablica `sent_notifications`); pomakne li se termin,
 stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke, mobitel → Profil).
@@ -131,18 +161,27 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 | `REMINDERS` | – | `off` isključuje podsjetnike |
 
 ## Uloge
-| | Organizator | Kapetan | Sudac |
-|---|---|---|---|
-| Lige, ekipe, tereni, raspored, korisnici | ✅ | – | – |
-| Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – |
-| Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) |
-| Check-in, prijava štete, praćenje termina | ✅ | ✅ | ✅ |
+Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može pokvariti; ostale dodjeljuje organizator.
+
+| | Organizator | Kapetan | Sudac | Korisnik *(zadano)* |
+|---|---|---|---|---|
+| Lige, ekipe, tereni, raspored, korisnici | ✅ | – | – | – |
+| Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – | – |
+| Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
+| Check-in | ✅ | ✅ | ✅ | – |
+| Prihvaćanje prijava ekipa, format natjecanja | ✅ | – | – | – |
+| Sastav i formacija ekipe | ✅ | ✅ (svoja ekipa) | – | – |
+| Prijava ekipe na turnir *(time postaje kapetan)* | ✅ | ✅ | ✅ | ✅ |
+| Prijava štete, praćenje slobodnog termina | ✅ | ✅ | ✅ | ✅ |
+| Pregled liga, tablica, rasporeda, sastava i rezultata | ✅ | ✅ | ✅ | ✅ |
 
 ## Kako rade „mišići"
 - **Dupli booking:** EXCLUDE constraint + transakcije (`backend/src/lib/scheduling.ts`, `routes/bookings.ts`); greška baze `23P01` → HTTP 409 s razumljivom porukom.
 - **Parovi:** round-robin (`lib/fixtures.ts`), jedno/dvokružno, neparan broj ekipa → slobodno kolo.
 - **Automatski raspored:** traži slobodne termine kroz više terena/dana, svaki pokušaj u SAVEPOINT-u.
 - **Tablica:** računa se uvijek iz odigranih utakmica po pravilima lige (bodovi za W/D/L), pa promjena pravila vrijedi odmah.
+- **Formacija:** `lib/formation.ts` broji igrače prve postave po linijama i uspoređuje ih s formatom natjecanja,
+  pa se zapis (`4-3-3`) i popis nedostataka računaju iz istog izvora i na webu i na mobitelu.
 - **Offline rezultati:** mobitel sprema unose u trajni red (`mobile/src/offline.ts`) i šalje ih kad se vrati mreža.
   Poslužitelj je idempotentan (`opId`) i primjenjuje *last-write-wins* po vremenu unosa na uređaju.
 - **Push „termin je slobodan":** kad se rezervacija otkaže, svi koji prate preklapajući termin dobiju obavijest.
