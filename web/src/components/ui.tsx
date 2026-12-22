@@ -40,3 +40,52 @@ export function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>,
     </span>
   );
 }
+
+/** Tekst iznosa -> broj. Prazno polje (ili samo decimalni zarez) znači 0. */
+const parseMoney = (text: string) => {
+  const s = text.replace(',', '.').trim();
+  return s === '' || s === '.' ? 0 : Number(s);
+};
+
+/** Broj -> tekst za polje: 0 ostaje prazno, 12.5 postaje "12,5". */
+const moneyText = (n: number) => (n ? String(n).replace('.', ',') : '');
+
+/** Dopušteno dok se tipka: znamenke i najviše dvije decimale. */
+const MONEY_RE = /^\d*(?:[.,]\d{0,2})?$/;
+
+/**
+ * Polje za novčani iznos (kotizacija, uplata). Za razliku od <input type="number">
+ * drži tekst, pa se nula može izbrisati i ne ostaje zalijepljena ispred upisanog
+ * broja; nema ni brojača sa strelicama, koji se za iznose kretao po sitnom koraku.
+ * Prazno polje znači 0.
+ */
+export function MoneyInput({ value, onChange, currency, style, max = 1_000_000, ...rest }: {
+  value: number;
+  onChange: (v: number) => void;
+  currency?: string;
+  /** Gornja granica koju prihvaća i poslužitelj. */
+  max?: number;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'max'>) {
+  const [text, setText] = useState(() => moneyText(value));
+  const [seen, setSeen] = useState(value);
+  // Vrijednost može stići i izvana (npr. gumb "Plaćeno 20 €") – tada uskladi tekst.
+  // Dok se tipka, tekst i vrijednost već govore isto, pa se upisano ne prepisuje.
+  if (seen !== value) {
+    setSeen(value);
+    if (parseMoney(text) !== value) setText(moneyText(value));
+  }
+
+  return (
+    <span className="money-field" style={style}>
+      <input {...rest} type="text" inputMode="decimal" autoComplete="off" value={text}
+        onChange={(e) => {
+          const raw = e.target.value.replace(/^0+(?=\d)/, '');   // "05" -> "5"
+          if (!MONEY_RE.test(raw) || parseMoney(raw) > max) return;   // slova, treća decimala, prevelik iznos
+          setText(raw);
+          onChange(parseMoney(raw));
+        }}
+        onBlur={(e) => { setText((t) => t.replace(/[.,]$/, '')); rest.onBlur?.(e); }} />
+      {currency && <span className="money-cur">{currency}</span>}
+    </span>
+  );
+}

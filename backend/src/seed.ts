@@ -4,6 +4,7 @@ import { pool, tx } from './db.js';
 import { migrate } from './migrate.js';
 import { roundRobin } from './lib/fixtures.js';
 import { advanceWinners, generateFixtures, seedKnockout } from './lib/tournament.js';
+import { addDemoTeams } from './lib/demo-teams.js';
 
 await migrate();
 if ((await pool.query('SELECT 1 FROM users LIMIT 1')).rowCount) {
@@ -146,6 +147,10 @@ await tx(async (c) => {
       WHERE league_id = $1 AND phase = 'league' ORDER BY round, id`, [velika.id])).rows;
   for (const [i, m] of faza.entries()) await odigraj(m, (i * 3) % 4, (i * 2) % 3, i + 3);
   await seedKnockout(c, velika.id);        // ligaška faza je gotova -> eliminacija se popunjava iz tablice
+  // Dodatne testne ekipe sa sastavom: nisu ni u jednom natjecanju, pa služe
+  // za isprobavanje prijava i slaganja turnira (iste ih dodaje i npm run seed:teams).
+  await addDemoTeams(c, [k1, k2]);
+
   for (const [n, cat, q] of [['Lopte (set od 10)', 'lopte', 10], ['Markeri', 'oprema', 40], ['Golovi (mali)', 'golovi', 4], ['Prsluci', 'oprema', 24]] as const) {
     await c.query('INSERT INTO equipment(name, category, quantity) VALUES ($1,$2,$3)', [n, cat, q]);
   }
