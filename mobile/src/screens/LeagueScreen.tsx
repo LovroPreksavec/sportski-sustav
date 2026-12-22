@@ -1,14 +1,19 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { get, type League, type LeagueScorers, type Match, type Standing, type Team } from '../api';
-import { useAuth } from '../auth';
+import {
+  get, post, put,
+  type BracketMatch, type BracketView, type League, type LeagueScorers, type Match, type Standing, type Team,
+} from '../api';
 import { useTheme } from '../theme';
-import { Banner, Btn, Card, Chip, Empty, fmt, H1, Muted, T, s } from '../ui';
+import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, T, s } from '../ui';
 import { Icon } from '../icons';
-import { fmtMoney, LEAGUE_STATUS } from './LeaguesScreen';
+import { FORMAT_LABEL, fmtMoney, LEAGUE_STATUS, VISIBILITY_LABEL } from './LeaguesScreen';
 
-type Tab = 'table' | 'schedule' | 'scorers' | 'teams';
+type Tab = 'table' | 'bracket' | 'schedule' | 'scorers' | 'teams';
+/** Ime ekipe koja se u eliminaciji još ne zna: umjesto imena stoji odakle stiže. */
+const sideName = (name: string | null, seed: number | null, role: string | null) =>
+  name ?? (seed ? `${seed}. s tablice` : role === 'loser' ? 'gubitnik ranije utakmice' : 'pobjednik ranije utakmice');
 /** Imena strijelaca po utakmici (matchId -> ekipe), za prikaz uz rezultat. */
 type MatchScorers = Record<string, { home: string[]; away: string[] }>;
 
@@ -17,7 +22,6 @@ interface LeagueDetail extends League { teams?: { id: string; name: string }[] }
 /** Detalji lige: tablica, raspored, ekipe i prijava vlastite ekipe. */
 export default function LeagueScreen({ route, navigation }: any) {
   const { p } = useTheme();
-  const { user } = useAuth();
   const [league, setLeague] = useState<LeagueDetail>(route.params.league);
   const [tab, setTab] = useState<Tab>('table');
   const [standings, setStandings] = useState<Standing[]>([]);
@@ -25,6 +29,8 @@ export default function LeagueScreen({ route, navigation }: any) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [scorers, setScorers] = useState<MatchScorers>({});
   const [top, setTop] = useState<LeagueScorers | null>(null);
+  const [bracket, setBracket] = useState<BracketView | null>(null);
+  const [pens, setPens] = useState<BracketMatch | null>(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -32,15 +38,18 @@ export default function LeagueScreen({ route, navigation }: any) {
 
   const load = useCallback(async () => {
     try {
-      const [l, t, m, all, sc, best] = await Promise.all([
+      const [l, t, m, all, sc, best, br] = await Promise.all([
         get<LeagueDetail>(`/leagues/${league.id}`),
         get<Standing[]>(`/leagues/${league.id}/standings`),
         get<Match[]>(`/leagues/${league.id}/matches`),
-        get<Team[]>('/teams'),
+        // Popis svih ekipa vidi samo onaj tko vodi natjecanje; ostalima su dovoljne ekipe turnira.
+        get<Team[]>('/teams').catch(() => [] as Team[]),
         get<MatchScorers>(`/leagues/${league.id}/events`),
         get<LeagueScorers>(`/leagues/${league.id}/scorers`),
+        get<BracketView>(`/leagues/${league.id}/bracket`),
       ]);
-      setLeague(l); setStandings(t); setMatches(m); setTeams(all); setScorers(sc); setTop(best); setError('');
+      setLeague(l); setStandings(t); setMatches(m); setTeams(all); setScorers(sc); setTop(best);
+      setBracket(br); setError('');
     } catch (e) { setError((e as Error).message); }
   }, [league.id]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
@@ -49,6 +58,14 @@ export default function LeagueScreen({ route, navigation }: any) {
   const format = `${league.outfield_players}+${league.has_goalkeeper ? 1 : 0}`;
   const applicationsOpen = (league.match_count ?? 0) === 0 && league.status !== 'finished';
   const inLeague = (league.teams ?? []).map((t) => ({ ...t, full: teams.find((x) => x.id === t.id) }));
+  // Turnir vodi njegov vlasnik; globalni organizator vodi sve.
+  const manage = !!league.can_manage;
+  const hasBracket = league.format !== 'league';
+  /** Naziv kola: ligaška faza ima broj, eliminacija ime (Polufinale, Finale…). */
+  const roundTitle = (r: number) => {
+    const labels = [...new Set(matches.filter((m) => m.round === r).map((m) => m.label).filter(Boolean))];
+    return labels.length ? labels.join(' i ') : `${r}. kolo`;
+  };
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
@@ -56,7 +73,14 @@ export default function LeagueScreen({ route, navigation }: any) {
       <View>
         <H1>{league.name}</H1>
         <Muted>{league.sport} · sezona {league.season_label ?? league.season} · {LEAGUE_STATUS[league.status]} · format ekipe {format}</Muted>
-        <Muted>Bodovanje: pobjeda {league.points_win} · neriješeno {league.points_draw} · poraz {league.points_loss}</Muted>
+        <Muted>
+          {FORMAT_LABEL[league.format]}
+          {league.visibility !== 'public' ? ` · ${VISIBILITY_LABEL[league.visibility]}` : ''}
+          {league.owner_name ? ` · vodi ${league.owner_name}${manage ? ' (vi)' : ''}` : ''}
+        </Muted>
+        {league.format !== 'knockout' && (
+          <Muted>Bodovanje: pobjeda {league.points_win} · neriješeno {league.points_draw} · poraz {league.points_loss}</Muted>
+        )}
         {league.fee_enabled && (
           <Muted>Kotizacija: {fmtMoney(league.fee_amount ?? 0, league.fee_currency)} po ekipi{league.fee_note ? ` – ${league.fee_note}` : ''}</Muted>
         )}
@@ -75,24 +99,30 @@ export default function LeagueScreen({ route, navigation }: any) {
       )}
       {!!error && <Banner kind="error">{error}</Banner>}
 
-      {user?.role !== 'organizer' && (applicationsOpen
+      {manage && <ManageCard league={league} onChange={load} />}
+
+      {!manage && (applicationsOpen
         ? <Btn title="Prijavi ekipu na ovo natjecanje" onPress={() => navigation.navigate('Apply', { league })} />
         : <Banner kind="info" icon="clock">Prijave su zatvorene – raspored je već određen.</Banner>)}
 
       <View style={s.wrap}>
-        <Chip label="Tablica" active={tab === 'table'} onPress={() => setTab('table')} />
+        {league.format !== 'knockout' && <Chip label="Tablica" active={tab === 'table'} onPress={() => setTab('table')} />}
+        {hasBracket && <Chip label="Ždrijeb" active={tab === 'bracket'} onPress={() => setTab('bracket')} />}
         <Chip label="Raspored" active={tab === 'schedule'} onPress={() => setTab('schedule')} />
         <Chip label="Strijelci" active={tab === 'scorers'} onPress={() => setTab('scorers')} />
         <Chip label={`Ekipe (${inLeague.length})`} active={tab === 'teams'} onPress={() => setTab('teams')} />
       </View>
 
-      {tab === 'table' && (
-        standings.length === 0 ? <Empty>Liga još nema ekipa.</Empty> : (
+      {tab === 'table' && league.format !== 'knockout' && (
+        standings.length === 0 ? <Empty>Natjecanje još nema ekipa.</Empty> : (
           <Card style={{ gap: 0 }}>
             <Row cells={['#', 'Ekipa', 'U', 'P-N-I', 'GR', 'B']} header />
             {standings.map((t, i) => (
               <Row key={t.teamId} cells={[
-                String(i + 1), t.name, String(t.played), `${t.won}-${t.drawn}-${t.lost}`,
+                String(i + 1),
+                // U kombiniranom formatu prvih nekoliko ekipa prelazi u eliminaciju.
+                league.format === 'hybrid' && i < (league.knockout_teams ?? 0) ? `${t.name} ✓` : t.name,
+                String(t.played), `${t.won}-${t.drawn}-${t.lost}`,
                 (t.goalDiff > 0 ? '+' : '') + t.goalDiff, String(t.points),
               ]} />
             ))}
@@ -100,19 +130,54 @@ export default function LeagueScreen({ route, navigation }: any) {
         )
       )}
 
+      {tab === 'bracket' && (
+        !bracket?.rounds.length ? <Empty>Ždrijeb još nije izvučen.</Empty> : (
+          <View style={{ gap: 12 }}>
+            {!!bracket.champion && (
+              <Card>
+                <View style={s.row}>
+                  <Icon name="trophy" size={22} color={p.accent} />
+                  <View style={{ flex: 1 }}>
+                    <Muted>Pobjednik turnira</Muted>
+                    <T bold style={{ fontSize: 18 }}>{bracket.champion.name}</T>
+                    {!!bracket.thirdPlaceTeam && <Muted>3. mjesto: {bracket.thirdPlaceTeam.name}</Muted>}
+                  </View>
+                </View>
+              </Card>
+            )}
+            {bracket.rounds.map((r) => (
+              <View key={r.bracketRound} style={{ gap: 8 }}>
+                <T bold>{r.label}</T>
+                {r.matches.map((m) => (
+                  <BracketCard key={m.id} m={m} manage={manage} navigation={navigation} onPens={setPens} />
+                ))}
+              </View>
+            ))}
+            {!!bracket.thirdPlace && (
+              <View style={{ gap: 8 }}>
+                <T bold>Za 3. mjesto</T>
+                <BracketCard m={bracket.thirdPlace} manage={manage} navigation={navigation} onPens={setPens} />
+              </View>
+            )}
+          </View>
+        )
+      )}
+
+      {!!pens && <PenaltiesCard m={pens} onClose={() => setPens(null)} onSaved={() => { setPens(null); void load(); }} />}
+
       {tab === 'schedule' && (
         rounds.length === 0 ? <Empty>Raspored još nije objavljen.</Empty> : rounds.map((r) => (
           <View key={r} style={{ gap: 8 }}>
-            <T bold>{r}. kolo</T>
+            <T bold>{roundTitle(r)}</T>
             {matches.filter((m) => m.round === r).map((m) => {
               const sc = scorers[m.id];
               return (
                 <Pressable key={m.id} onPress={() => navigation.navigate('Match', { matchId: m.id })}>
                   <Card>
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <T bold style={{ flex: 1 }}>{m.home_name}</T>
+                      <T bold style={{ flex: 1 }}>{sideName(m.home_name, m.home_seed ?? null, m.home_source_role ?? null)}</T>
                       <T bold style={{ fontSize: 18 }}>{m.status === 'scheduled' ? 'vs' : `${m.home_score} : ${m.away_score}`}</T>
-                      <T bold style={{ flex: 1, textAlign: 'right' }}>{m.away_name}</T>
+                      <T bold style={{ flex: 1, textAlign: 'right' }}>{sideName(m.away_name, m.away_seed ?? null, m.away_source_role ?? null)}</T>
                     </View>
                     <View style={s.row}>
                       <Icon name={m.venue_name ? 'pin' : 'clock'} size={14} color={p.muted} />
@@ -126,6 +191,7 @@ export default function LeagueScreen({ route, navigation }: any) {
                         <Muted style={{ flexShrink: 1 }}>{[sc.home.join(', '), sc.away.join(', ')].filter(Boolean).join(' · ')}</Muted>
                       </View>
                     )}
+                    {m.home_pens != null && <Muted>Jedanaesterci: {m.home_pens} : {m.away_pens}</Muted>}
                     {m.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
                   </Card>
                 </Pressable>
@@ -171,6 +237,149 @@ export default function LeagueScreen({ route, navigation }: any) {
         ))
       )}
     </ScrollView>
+  );
+}
+
+/** Jedna utakmica u ždrijebu. Otvara se kao i svaka druga (tijek, statistika, rezultat). */
+function BracketCard({ m, manage, navigation, onPens }: {
+  m: BracketMatch; manage: boolean; navigation: any; onPens: (m: BracketMatch) => void;
+}) {
+  const { p } = useTheme();
+  const side = (which: 'home' | 'away') => sideName(
+    which === 'home' ? m.homeName : m.awayName,
+    which === 'home' ? m.homeSeed : m.awaySeed,
+    which === 'home' ? m.homeSourceRole : m.awaySourceRole);
+  const won = (which: 'home' | 'away') => !!m.winnerTeamId && m.winnerTeamId === (which === 'home' ? m.homeTeamId : m.awayTeamId);
+
+  return (
+    <Pressable onPress={() => navigation.navigate('Match', { matchId: m.id })}>
+      <Card style={m.needsWinner ? { borderColor: p.danger } : undefined}>
+        {(['home', 'away'] as const).map((which) => (
+          <View key={which} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <T bold={won(which)} style={{ flex: 1 }} numberOfLines={1}>{side(which)}</T>
+            <T bold={won(which)}>
+              {(which === 'home' ? m.homeScore : m.awayScore) ?? '–'}
+              {(which === 'home' ? m.homePens : m.awayPens) !== null
+                ? ` (${which === 'home' ? m.homePens : m.awayPens})` : ''}
+            </T>
+          </View>
+        ))}
+        <View style={s.row}>
+          <Icon name={m.venueName ? 'pin' : 'clock'} size={14} color={p.muted} />
+          <Muted style={{ flexShrink: 1 }}>
+            {m.startsAt ? fmt(m.startsAt) : 'termin nije određen'}{m.venueName ? ` · ${m.venueName}` : ''}
+          </Muted>
+        </View>
+        {m.needsWinner && (
+          <View style={{ gap: 6 }}>
+            <Banner kind="warn" icon="trophy">Neriješeno – odlučuju jedanaesterci.</Banner>
+            {manage && <Btn title="Upiši jedanaesterce" kind="ghost" onPress={() => onPens(m)} />}
+          </View>
+        )}
+      </Card>
+    </Pressable>
+  );
+}
+
+/** Jedanaesterci: bez njih neriješena utakmica eliminacije nema pobjednika. */
+function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ home: String(m.homePens ?? 0), away: String(m.awayPens ?? 0) });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const same = Number(f.home) === Number(f.away);
+
+  async function save() {
+    setBusy(true); setError('');
+    try { await put(`/matches/${m.id}/penalties`, { homePens: Number(f.home), awayPens: Number(f.away) }); onSaved(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  return (
+    <Card style={{ gap: 10 }}>
+      <T bold>Jedanaesterci</T>
+      <Muted>{m.homeName} – {m.awayName}. Pobjednik odmah prelazi u sljedeće kolo.</Muted>
+      <Field label={m.homeName ?? 'Domaćin'} value={f.home} keyboardType="number-pad" onChangeText={(home) => setF({ ...f, home })} />
+      <Field label={m.awayName ?? 'Gost'} value={f.away} keyboardType="number-pad" onChangeText={(away) => setF({ ...f, away })} />
+      {same && <Banner kind="warn" icon="trophy">Jedanaesterci ne mogu završiti neriješeno.</Banner>}
+      {!!error && <Banner kind="error">{error}</Banner>}
+      <View style={s.row}>
+        <Btn title="Spremi" onPress={save} busy={busy} disabled={same} style={{ flex: 1 }} />
+        <Btn title="Odustani" kind="ghost" onPress={onClose} />
+      </View>
+    </Card>
+  );
+}
+
+/**
+ * Vođenje vlastitog turnira s mobitela: dodavanje ekipa, izvlačenje ždrijeba
+ * i popunjavanje eliminacije iz tablice.
+ */
+function ManageCard({ league, onChange }: { league: League; onChange: () => Promise<void> }) {
+  const [name, setName] = useState('');
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const locked = (league.match_count ?? 0) > 0;
+
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true); setError(''); setMsg('');
+    try { setMsg(await fn()); await onChange(); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  const addTeam = () => run(async () => {
+    await post(`/leagues/${league.id}/teams`, { name: name.trim() });
+    const added = name.trim();
+    setName('');
+    return `Ekipa „${added}" je dodana.`;
+  });
+
+  const generate = () => new Promise<void>((resolve) => {
+    Alert.alert(
+      league.format === 'knockout' ? 'Izvuci ždrijeb?' : 'Generirati raspored?',
+      'Nakon toga se ekipe i način igranja više ne mijenjaju dok ne poništite raspored.',
+      [
+        { text: 'Odustani', style: 'cancel', onPress: () => resolve() },
+        {
+          text: 'Nastavi',
+          onPress: () => {
+            void run(async () => {
+              const r = await post<{ matches: number; leagueMatches: number; knockoutMatches: number }>(`/leagues/${league.id}/generate`);
+              return r.knockoutMatches
+                ? `Generirano ${r.matches} utakmica: ${r.leagueMatches} u ligaškoj fazi, ${r.knockoutMatches} u eliminaciji.`
+                : `Generirano ${r.matches} utakmica.`;
+            }).then(resolve);
+          },
+        },
+      ]);
+  });
+
+  const seed = () => run(async () => {
+    const r = await post<{ filled: number }>(`/leagues/${league.id}/seed-knockout`);
+    return r.filled ? `Eliminacija je popunjena (${r.filled} utakmica).` : 'Nema što popuniti.';
+  });
+
+  return (
+    <Card style={{ gap: 10 }}>
+      <T bold>Vodite ovaj turnir</T>
+      {locked ? (
+        <Muted>Raspored je generiran. Rezultate i tijek utakmica unosite otvaranjem utakmice.</Muted>
+      ) : (
+        <>
+          <Muted>Dodajte ekipe, pa izvucite raspored. Ekipe se mogu i same prijaviti.</Muted>
+          <Field label="Nova ekipa" value={name} onChangeText={setName} placeholder="npr. Kvart A" />
+          <Btn title="Dodaj ekipu" kind="ghost" onPress={addTeam} busy={busy} disabled={name.trim().length < 2} />
+          <Btn title={league.format === 'knockout' ? 'Izvuci ždrijeb' : 'Generiraj raspored'}
+            onPress={generate} busy={busy} disabled={(league.team_count ?? 0) < 2} />
+        </>
+      )}
+      {league.format === 'hybrid' && locked && (
+        <Btn title="Popuni eliminaciju iz tablice" kind="ghost" onPress={seed} busy={busy} />
+      )}
+      {!!msg && <Banner kind="ok" icon="checkCircle">{msg}</Banner>}
+      {!!error && <Banner kind="error">{error}</Banner>}
+    </Card>
   );
 }
 

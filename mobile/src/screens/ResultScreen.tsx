@@ -55,8 +55,8 @@ export default function ResultScreen({ route, navigation }: any) {
       <H1>{match.home_name} – {match.away_name}</H1>
       <Muted>{match.league_name} · {match.round}. kolo</Muted>
       <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Counter name={match.home_name} value={home} onChange={(v) => update(v, away)} />
-        <Counter name={match.away_name} value={away} onChange={(v) => update(home, v)} />
+        <Counter name={match.home_name ?? 'Domaćin'} value={home} onChange={(v) => update(v, away)} />
+        <Counter name={match.away_name ?? 'Gost'} value={away} onChange={(v) => update(home, v)} />
       </View>
       {waiting > 0
         ? <Banner kind="warn" icon="clock">Spremljeno na uređaju, šalje se čim bude veze.</Banner>

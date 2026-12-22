@@ -37,7 +37,7 @@ export default function MatchScreen({ route, navigation }: any) {
   }, [matchId]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   useLayoutEffect(() => {
-    if (d) navigation.setOptions({ title: `${d.teams.home.name} – ${d.teams.away.name}` });
+    if (d) navigation.setOptions({ title: `${d.teams.home.name ?? '?'} – ${d.teams.away.name ?? '?'}` });
   }, [navigation, d]);
 
   async function run(fn: () => Promise<MatchEvents>) {
@@ -63,7 +63,9 @@ export default function MatchScreen({ route, navigation }: any) {
   }
 
   const ev = d.score.fromEvents;
-  const teamName = (id: string) => (id === d.teams.home.id ? d.teams.home.name : d.teams.away.name);
+  const teamName = (id: string) => (id === d.teams.home.id ? d.teams.home.name : d.teams.away.name) ?? 'nepoznata ekipa';
+  // Dok se u eliminaciji ne zna tko igra, nema se što ni bilježiti.
+  const known = !!d.teams.home.id && !!d.teams.away.id;
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
@@ -71,9 +73,9 @@ export default function MatchScreen({ route, navigation }: any) {
       <Card style={{ alignItems: 'center', gap: 2 }}>
         <Muted>{d.match.league_name} · {d.match.round}. kolo</Muted>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <T bold style={{ flex: 1, textAlign: 'right' }}>{d.teams.home.name}</T>
+          <T bold style={{ flex: 1, textAlign: 'right' }}>{d.teams.home.name ?? 'još se ne zna'}</T>
           <T bold style={{ fontSize: 34 }}>{ev.home} : {ev.away}</T>
-          <T bold style={{ flex: 1 }}>{d.teams.away.name}</T>
+          <T bold style={{ flex: 1 }}>{d.teams.away.name ?? 'još se ne zna'}</T>
         </View>
         <Muted>{fmt(d.match.starts_at)}{d.match.venue_name ? ` · ${d.match.venue_name}` : ''}</Muted>
         {d.match.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
@@ -113,11 +115,12 @@ export default function MatchScreen({ route, navigation }: any) {
               {d.canEdit && <Btn kind="ghost" title="Obriši zapis" onPress={() => removeEvent(e.id, e.playerName ?? 'gol')} />}
             </Card>
           ))}
-          {d.canEdit && (adding
+          {d.canEdit && !known && <Muted>Ekipe se znaju tek kad prethodno kolo završi.</Muted>}
+          {d.canEdit && known && (adding
             ? <GoalForm data={d} busy={busy} onCancel={() => setAdding(false)}
                 onAdd={async (body) => { await run(() => post<MatchEvents>(`/matches/${matchId}/events`, body)); setAdding(false); }} />
             : <Btn title="+ Zabilježi gol" onPress={() => setAdding(true)} />)}
-          {!d.canEdit && <Muted>Tijek utakmice unosi organizator.</Muted>}
+          {!d.canEdit && <Muted>Tijek utakmice unosi organizator natjecanja.</Muted>}
         </>
       ) : (
         <>
@@ -151,14 +154,18 @@ export default function MatchScreen({ route, navigation }: any) {
 function GoalForm({ data, busy, onAdd, onCancel }: {
   data: MatchEvents; busy: boolean; onAdd: (body: Record<string, unknown>) => void; onCancel: () => void;
 }) {
-  const [teamId, setTeamId] = useState(data.teams.home.id);
+  // Obrazac se prikazuje tek kad se obje ekipe znaju (u eliminaciji par ovisi o ranijem kolu).
+  type Known = { id: string; name: string; players: Player[] };
+  const home = data.teams.home as Known;
+  const away = data.teams.away as Known;
+  const [teamId, setTeamId] = useState(home.id);
   const [own, setOwn] = useState(false);
   const [playerId, setPlayerId] = useState('');
   const [assistId, setAssistId] = useState('');
   const [minute, setMinute] = useState('');
 
-  const side = (id: string) => (id === data.teams.home.id ? data.teams.home : data.teams.away);
-  const other = teamId === data.teams.home.id ? data.teams.away : data.teams.home;
+  const side = (id: string) => (id === home.id ? home : away);
+  const other = teamId === home.id ? away : home;
   // Kod autogola strijelac dolazi iz protivničke ekipe, a asistencije nema.
   const scorers = (own ? other : side(teamId)).players;
   const assists = side(teamId).players.filter((x) => x.id !== playerId);
@@ -170,7 +177,7 @@ function GoalForm({ data, busy, onAdd, onCancel }: {
       <T bold>Zabilježi gol</T>
       <Muted>Gol za</Muted>
       <View style={s.wrap}>
-        {[data.teams.home, data.teams.away].map((t) => (
+        {[home, away].map((t) => (
           <Chip key={t.id} label={t.name} active={teamId === t.id} onPress={() => pickTeam(t.id)} />
         ))}
         <Chip label="Autogol" active={own} onPress={() => { setOwn(!own); setPlayerId(''); setAssistId(''); }} />
