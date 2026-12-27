@@ -26,7 +26,9 @@ export default function MatchesScreen() {
   const [pending, setPending] = useState<ResultOp[]>([]);
   const [offline, setOffline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const canScore = user?.role === 'referee' || user?.role === 'organizer';
+  // Rezultat upisuje voditelj natjecanja (i vlasnik turnira) ili dodijeljeni sudac – poslužitelj to javlja po utakmici.
+  // Starija spremljena lista (offline) nema to polje, pa se tada gleda globalna uloga.
+  const canScore = (m: Match) => m.can_score ?? (user?.role === 'organizer' || (!!user && m.referee_id === user.id));
   // Kapetan i sudac vide svoje utakmice; organizator i obični korisnik cijelo natjecanje.
   const onlyMine = user?.role === 'captain' || user?.role === 'referee';
 
@@ -72,7 +74,7 @@ export default function MatchesScreen() {
               <Icon name="ball" size={16} color={p.accent} />
               <T style={{ color: p.accent }}>Dodirni za tijek utakmice i statistiku</T>
             </View>
-            {canScore && m.status !== 'finished' && (
+            {canScore(m) && m.status !== 'finished' && !!m.home_team_id && !!m.away_team_id && (
               <Btn kind="ghost" title="Unos rezultata" onPress={() => nav.navigate('Result', { match: m })} />
             )}
           </Card>

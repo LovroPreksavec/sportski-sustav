@@ -76,6 +76,12 @@ export interface Match {
   status: 'scheduled' | 'live' | 'finished'; home_score: number | null; away_score: number | null;
   home_pens?: number | null; away_pens?: number | null;
   referee_id: string | null;
+  /** Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu". */
+  kickoff_at?: string | null; finished_at?: string | null;
+  /** Uobičajeno trajanje utakmice natjecanja (min). */
+  match_minutes?: number;
+  /** Smije li prijavljeni korisnik upisivati rezultat (voditelj natjecanja ili dodijeljeni sudac). */
+  can_score?: boolean;
   /** Mjesto u natjecanju: ligaška faza, eliminacija ili utakmica za 3. mjesto. */
   phase?: 'league' | 'knockout' | 'third_place';
   bracket_round?: number | null; label?: string | null;
@@ -169,6 +175,8 @@ export interface MatchPlayerStat {
 export interface MatchSide { id: string | null; name: string | null; players: Player[] }
 export interface MatchEvents {
   match: Match; canEdit: boolean; trackAssists: boolean;
+  /** Početak, kraj i rezultat: voditelj natjecanja ili dodijeljeni sudac. */
+  canScore: boolean;
   events: MatchEvent[];
   teams: { home: MatchSide; away: MatchSide };
   stats: MatchPlayerStat[];
