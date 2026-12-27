@@ -316,6 +316,12 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 | `REMINDER_INTERVAL_MIN` | 15 | koliko često radnik provjerava |
 | `REMINDERS` | – | `off` isključuje podsjetnike |
 
+### Zvonce u aplikaciji
+Sve što ide pushom sprema se i u aplikaciji (tablica `notifications`), pa se može pročitati i na webu i kad push
+nije stigao. Zvonce je u gornjoj traci weba i u zaglavlju mobilne aplikacije, sa značkom nepročitanih. Dodir na
+obavijest vodi na turnir, utakmicu ili opremu, a označava je pročitanom. Isto radi i dodir na push obavijest.
+Obavijesti starije od 90 dana brišu se same.
+
 ## Uloge
 Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može pokvariti; ostale dodjeljuje organizator.
 Uz globalne uloge postoji i **voditelj turnira**: tko napravi turnir, vodi ga – ali samo njega.
