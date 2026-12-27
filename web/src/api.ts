@@ -128,8 +128,13 @@ export interface Match {
   home_team_id: string | null; home_name: string | null; away_team_id: string | null; away_name: string | null;
   venue_id: string | null; venue_name: string | null; referee_id: string | null; referee_name: string | null;
   starts_at: string | null; ends_at: string | null; status: 'scheduled' | 'live' | 'finished';
-  /** Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu". */
+  /**
+   * Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu".
+   * Početak u budućnosti je najavljen: utakmica je još zakazana i sama krene u to vrijeme.
+   */
   kickoff_at?: string | null; finished_at?: string | null;
+  /** Kraj prvog i početak drugog poluvremena – po njima se računa minuta utakmice (i nadoknada). */
+  halftime_at?: string | null; second_half_at?: string | null;
   /** Uobičajeno trajanje utakmice natjecanja: za toliko se zauzme teren kad se upiše samo početak. */
   match_minutes?: number;
   home_score: number | null; away_score: number | null;
@@ -188,6 +193,8 @@ export interface MatchEvent {
   id: string; type: MatchEventType;
   /** Ekipa kojoj gol ulazi u rezultat (kod autogola je to protivnik strijelca). */
   teamId: string; minute: number | null;
+  /** Sudačka nadoknada: 45+2 je minute 45, addedMinute 2. */
+  addedMinute?: number | null;
   playerId: string | null; playerName: string | null;
   assistPlayerId: string | null; assistName: string | null;
   note: string | null; createdAt: string;

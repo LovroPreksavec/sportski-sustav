@@ -1,5 +1,7 @@
 import { useEffect, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Icon } from './Icon';
+import type { Match } from '../api';
+import { fmtKickoff, fmtMinute, isLive, liveMinute, useNow } from '../util';
 
 /** `wide`: široki prozor za obrasce s tablicom (npr. prijava ekipe sa sastavom); na uskom ekranu ide preko cijele stranice. */
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -26,6 +28,22 @@ export function StatusBadge({ status }: { status: 'scheduled' | 'live' | 'finish
   if (status === 'live') return <span className="badge live">UŽIVO</span>;
   if (status === 'finished') return <span className="badge ok">Završeno</span>;
   return <span className="badge">Zakazano</span>;
+}
+
+/**
+ * Stanje utakmice za popise, da se brzim pogledom vidi što je s njom: najavljeni početak
+ * ("počinje u 18:15"), minuta utakmice u tijeku (UŽIVO · 45+2') ili poluvrijeme.
+ */
+export function MatchStatus({ m }: { m: Pick<Match, 'status' | 'kickoff_at' | 'halftime_at' | 'second_half_at' | 'match_minutes'> }) {
+  const now = useNow(30000);
+  if (isLive(m, now)) {
+    const x = liveMinute(m, now);
+    return <span className="badge live">UŽIVO{x ? ` · ${x === 'halftime' ? 'poluvrijeme' : fmtMinute(x.minute, x.added)}` : ''}</span>;
+  }
+  if (m.status === 'scheduled' && m.kickoff_at) {
+    return <span className="badge kickoff" title="Najavljeni početak utakmice">počinje {fmtKickoff(m.kickoff_at)}</span>;
+  }
+  return <StatusBadge status={m.status} />;
 }
 
 /** Polje za lozinku s gumbom za prikaz/skrivanje. */

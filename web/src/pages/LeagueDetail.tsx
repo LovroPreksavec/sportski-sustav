@@ -5,7 +5,7 @@ import {
   type BracketMatch, type BracketView, type League, type LeagueFees, type LeagueFormat, type LeagueScorers,
   type Match, type Series, type Standing, type Team, type Venue, type Visibility,
 } from '../api';
-import { Empty, ErrorBox, Loading, Modal, MoneyInput, StatusBadge } from '../components/ui';
+import { Empty, ErrorBox, Loading, MatchStatus, Modal, MoneyInput, StatusBadge } from '../components/ui';
 import {
   FORMAT_HINT, FORMAT_LABEL, VISIBILITY_HINT, VISIBILITY_LABEL,
   fmtDateTime, fmtMoney, fmtTime, fromLocalInput, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
@@ -176,7 +176,7 @@ function MatchesTab({ league, org }: { league: League; org: boolean }) {
                   </td>
                   <td className="muted hide-sm">{x.venue_name ?? '—'}</td>
                   <td className="muted hide-sm">{x.referee_name ?? 'bez suca'}</td>
-                  <td><StatusBadge status={x.status} /></td>
+                  <td><MatchStatus m={x} /></td>
                   <td><button className="sm" onClick={() => setFlow(x)}
                     title={org ? 'Početak, kraj, rezultat i golovi' : 'Tijek utakmice i statistika'}>
                     <Icon name="ball" size={14} /> {org && x.status !== 'finished' ? 'Vodi utakmicu' : 'Tijek'}</button></td>
