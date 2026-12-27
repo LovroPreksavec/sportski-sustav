@@ -5,6 +5,7 @@ import { api, get, post, type MatchEvents, type Player } from '../api';
 import { useTheme } from '../theme';
 import { Banner, Btn, Card, Chip, Empty, Field, Muted, T, fmt, s } from '../ui';
 import { Icon } from '../icons';
+import { LiveTag, fmtMinute, hhmm, isLive, liveMinute, minuteInput, parseMinute, useNow } from '../clock';
 
 type Tab = 'flow' | 'stats';
 
@@ -42,8 +43,8 @@ export default function MatchScreen({ route, navigation }: any) {
 
   async function run(fn: () => Promise<MatchEvents>) {
     setBusy(true);
-    try { setD(await fn()); }
-    catch (e) { Alert.alert('Greška', (e as Error).message); }
+    try { setD(await fn()); return true; }
+    catch (e) { Alert.alert('Greška', (e as Error).message); return false; }
     finally { setBusy(false); }
   }
 
@@ -78,10 +79,13 @@ export default function MatchScreen({ route, navigation }: any) {
           <T bold style={{ flex: 1 }}>{d.teams.away.name ?? 'još se ne zna'}</T>
         </View>
         <Muted>{fmt(d.match.starts_at)}{d.match.venue_name ? ` · ${d.match.venue_name}` : ''}</Muted>
-        {d.match.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
+        <LiveTag m={d.match} />
       </Card>
 
       {!!error && <Banner kind="error">{error}</Banner>}
+
+      <MatchClock data={d} busy={busy} navigation={navigation}
+        onAction={(fn) => run(async () => { await fn(); return get<MatchEvents>(`/matches/${matchId}/events`); })} />
 
       {!d.score.matches && (
         <>
@@ -105,7 +109,7 @@ export default function MatchScreen({ route, navigation }: any) {
           {d.events.map((e) => (
             <Card key={e.id}>
               <View style={s.row}>
-                <T bold style={{ width: 42, color: p.muted }}>{e.minute !== null ? `${e.minute}'` : '—'}</T>
+                <T bold style={{ width: 52, color: p.muted }}>{e.minute !== null ? fmtMinute(e.minute, e.addedMinute) : '—'}</T>
                 <Icon name="ball" size={18} color={p.accent} />
                 <View style={{ flex: 1 }}>
                   <T bold>{e.playerName ?? 'nepoznat strijelac'}{e.type === 'own_goal' ? ' (autogol)' : ''}</T>
@@ -150,6 +154,113 @@ export default function MatchScreen({ route, navigation }: any) {
   );
 }
 
+const minutesBetween = (a: string, b: string) => Math.max(0, Math.round((+new Date(b) - +new Date(a)) / 60_000));
+
+/** "18:05" -> današnji datum u to vrijeme (i kasnije danas – tada je to najavljeni početak); prazno -> sada. */
+function parseTime(text: string): Date | null {
+  const t = text.trim();
+  if (!t) return new Date();
+  const m = /^(\d{1,2})[:.](\d{2})$/.exec(t);
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  const d = new Date();
+  d.setHours(+m[1], +m[2], 0, 0);
+  return d;
+}
+
+/**
+ * Sat utakmice za voditelja natjecanja i dodijeljenog suca: najava ili početak, kraj prvog i početak
+ * drugog poluvremena, kraj utakmice. Kraj se ne zna unaprijed (nadoknada): stisne se kad sudac odsvira kraj.
+ */
+function MatchClock({ data, busy, navigation, onAction }: {
+  data: MatchEvents; busy: boolean; navigation: any; onAction: (fn: () => Promise<unknown>) => Promise<boolean>;
+}) {
+  const { p } = useTheme();
+  /** Ručno upisano vrijeme za sljedeći korak (prazno = sada). */
+  const [time, setTime] = useState('');
+  const now = useNow();
+  const m = data.match;
+  const known = !!m.home_team_id && !!m.away_team_id;
+  const score = data.score.recorded ?? data.score.fromEvents;
+  const live = isLive(m, now);
+  const minute = liveMinute(m, now);
+  const announced = m.status === 'scheduled' && !!m.kickoff_at && !live;
+
+  if (m.status === 'finished') {
+    return m.kickoff_at && m.finished_at
+      ? <Muted>Odigrano {hhmm(m.kickoff_at)} – {hhmm(m.finished_at)} ({minutesBetween(m.kickoff_at, m.finished_at)} min)
+          {m.halftime_at ? ` · poluvrijeme ${hhmm(m.halftime_at)}${m.second_half_at ? `–${hhmm(m.second_half_at)}` : ''}` : ''}</Muted>
+      : null;
+  }
+
+  const clock = live && m.kickoff_at ? (
+    <View style={[s.row, { flexWrap: 'wrap' }]}>
+      <T bold style={{ color: p.danger }}>● UŽIVO</T>
+      <T bold style={{ fontSize: 24 }}>{minute === 'halftime' ? 'Poluvrijeme' : minute ? fmtMinute(minute.minute, minute.added) : ''}</T>
+      <Muted>počela u {hhmm(m.kickoff_at)}{m.halftime_at ? ` · 1. pol. do ${hhmm(m.halftime_at)}` : ''}{m.second_half_at ? ` · 2. od ${hhmm(m.second_half_at)}` : ''}</Muted>
+    </View>
+  ) : null;
+
+  if (!data.canScore) {
+    if (announced) return <Banner kind="info" icon="clock">Početak utakmice u {hhmm(m.kickoff_at!)}</Banner>;
+    return clock;
+  }
+  if (!known) return null;
+
+  async function step(path: string) {
+    const at = parseTime(time);
+    if (!at) { Alert.alert('Neispravno vrijeme', 'Upiši vrijeme kao 18:05 ili ostavi prazno za „sada".'); return; }
+    if (await onAction(() => post(`/matches/${m.id}/${path}`, time.trim() ? { at: at.toISOString() } : {}))) setTime('');
+  }
+  function finish() {
+    Alert.alert('Završiti utakmicu?',
+      `${m.home_name} ${score.home} : ${score.away} ${m.away_name}\nKonačan rezultat ulazi u tablicu, a kraj (s nadoknadom) je ovaj trenutak.`, [
+        { text: 'Odustani', style: 'cancel' },
+        { text: 'Završi', onPress: () => { void onAction(() => post(`/matches/${m.id}/finish`, {})); } },
+      ]);
+  }
+  const typed = parseTime(time);
+  const ahead = !!time.trim() && !!typed && typed.getTime() > now + 60_000;
+  const timeField = (label: string) => (
+    <Field label={label} value={time} onChangeText={setTime} placeholder="npr. 18:05" keyboardType="numbers-and-punctuation" maxLength={5} />
+  );
+  const half = m.second_half_at ? 2 : m.halftime_at ? 0 : 1;   // 0 = stanka na poluvremenu
+
+  return (
+    <Card>
+      {!live || !m.kickoff_at ? (
+        <>
+          <T bold>Početak utakmice</T>
+          {announced && <Banner kind="info" icon="clock">Najavljeni početak u {hhmm(m.kickoff_at!)} – svi ga vide, a utakmica tada sama ide uživo.</Banner>}
+          {timeField(announced ? 'Promijeni početak (prazno = sada)' : 'Vrijeme početka (prazno = sada)')}
+          <Btn title={!time.trim() ? 'Utakmica počinje sada' : ahead ? `Najavi početak u ${time.trim()}` : `Upiši početak u ${time.trim()}`}
+            busy={busy} onPress={() => step('start')} />
+        </>
+      ) : (
+        <>
+          {clock}
+          {half !== 2 && (
+            <>
+              {timeField('Vrijeme (prazno = sada)')}
+              {half === 1
+                ? <Btn title="Kraj 1. poluvremena" busy={busy} onPress={() => step('halftime')} />
+                : <Btn title="Početak 2. poluvremena" busy={busy} onPress={() => step('second-half')} />}
+            </>
+          )}
+        </>
+      )}
+      {m.status === 'live' && (
+        <Btn title={`Završi utakmicu (${score.home} : ${score.away})`} kind={half === 2 || !m.kickoff_at ? 'primary' : 'ghost'} busy={busy} onPress={finish} />
+      )}
+      <Btn kind="ghost" title="Unos rezultata (brojač, radi i offline)" onPress={() => navigation.navigate('Result', { match: m })} />
+      <Muted>
+        Minuta se računa iz početka i poluvremena (nakon isteka poluvremena broji se nadoknada, npr. 45+2). Kraj se ne
+        upisuje unaprijed – stisni „Završi utakmicu" kad sudac odsvira kraj
+        {m.match_minutes ? `, a teren se do tada drži ${m.match_minutes} min od zakazanog početka` : ''}.
+      </Muted>
+    </Card>
+  );
+}
+
 /** Unos jednog gola na dodir: ekipa → strijelac → (asistent) → minuta. */
 function GoalForm({ data, busy, onAdd, onCancel }: {
   data: MatchEvents; busy: boolean; onAdd: (body: Record<string, unknown>) => void; onCancel: () => void;
@@ -162,7 +273,9 @@ function GoalForm({ data, busy, onAdd, onCancel }: {
   const [own, setOwn] = useState(false);
   const [playerId, setPlayerId] = useState('');
   const [assistId, setAssistId] = useState('');
-  const [minute, setMinute] = useState('');
+  // Minuta se predloži iz sata utakmice (npr. 45+2), a može se prepraviti.
+  const nowMinute = () => minuteInput(liveMinute(data.match));
+  const [minute, setMinute] = useState(nowMinute);
 
   const side = (id: string) => (id === home.id ? home : away);
   const other = teamId === home.id ? away : home;
@@ -200,13 +313,20 @@ function GoalForm({ data, busy, onAdd, onCancel }: {
         </>
       )}
 
-      <Field label="Minuta (neobavezno)" value={minute} onChangeText={setMinute} keyboardType="number-pad" placeholder="npr. 23" />
-      <Btn title="Dodaj gol" busy={busy} onPress={() => onAdd({
-        teamId, type: own ? 'own_goal' : 'goal',
-        playerId: playerId || null,
-        assistPlayerId: own ? null : assistId || null,
-        minute: minute.trim() === '' ? null : Number(minute),
-      })} />
+      <Field label="Minuta (neobavezno, nadoknada kao 45+2)" value={minute} onChangeText={setMinute}
+        keyboardType="numbers-and-punctuation" placeholder="npr. 23 ili 45+2" maxLength={6} />
+      {isLive(data.match) && <Chip label="Trenutna minuta" onPress={() => setMinute(nowMinute())} />}
+      <Btn title="Dodaj gol" busy={busy} onPress={() => {
+        const min = parseMinute(minute);
+        if (min === undefined) { Alert.alert('Neispravna minuta', 'Upiši broj (23) ili minutu s nadoknadom (45+2, najviše +30).'); return; }
+        onAdd({
+          teamId, type: own ? 'own_goal' : 'goal',
+          playerId: playerId || null,
+          assistPlayerId: own ? null : assistId || null,
+          minute: min?.minute ?? null,
+          addedMinute: min?.addedMinute ?? null,
+        });
+      }} />
       <Btn kind="ghost" title="Odustani" onPress={onCancel} />
     </Card>
   );

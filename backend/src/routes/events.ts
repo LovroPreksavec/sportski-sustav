@@ -7,6 +7,7 @@ import { requireAuth } from '../lib/auth.js';
 import { leagueAccess, matchAccess, requireLeagueManager, visibleLeagues } from '../lib/access.js';
 import { advanceWinners } from '../lib/tournament.js';
 import { matchSelect } from './leagues.js';
+import { promoteDueKickoffs } from '../lib/match-clock.js';
 import {
   playerStats, scoreFromEvents, scorerSummary,
   type MatchEvent, type RosterPlayer,
@@ -25,14 +26,14 @@ matchEvents.use(requireAuth);
 matchEvents.use('/:id', matchAccess);
 
 const EVENT_SELECT = `
-  SELECT e.id, e.team_id, e.type, e.minute, e.note, e.created_at,
+  SELECT e.id, e.team_id, e.type, e.minute, e.added_minute, e.note, e.created_at,
          e.player_id, COALESCE(p.name, e.player_name) AS player_name,
          e.assist_player_id, COALESCE(ap.name, e.assist_name) AS assist_name
     FROM match_events e
     LEFT JOIN players p  ON p.id = e.player_id
     LEFT JOIN players ap ON ap.id = e.assist_player_id
    WHERE e.match_id = $1
-   ORDER BY e.minute NULLS LAST, e.created_at`;
+   ORDER BY e.minute NULLS LAST, e.added_minute NULLS FIRST, e.created_at`;
 
 const ROSTER_SELECT = `
   SELECT id, team_id, name, shirt_number, position, starter FROM players
@@ -40,14 +41,14 @@ const ROSTER_SELECT = `
    ORDER BY array_position(ARRAY['FWD','MID','DEF','GK']::player_position[], position), shirt_number NULLS LAST, name`;
 
 const shapeEvent = (r: Record<string, any>): MatchEvent => ({
-  id: r.id, type: r.type, teamId: r.team_id, minute: r.minute, note: r.note,
+  id: r.id, type: r.type, teamId: r.team_id, minute: r.minute, addedMinute: r.added_minute ?? null, note: r.note,
   playerId: r.player_id, playerName: r.player_name,
   assistPlayerId: r.assist_player_id, assistName: r.assist_name,
   createdAt: r.created_at,
 });
 
 /** Cijelo stanje jedne utakmice: tijek, sastavi za izbornik, tablica učinka i rezultat. */
-async function matchPayload(matchId: string, canEdit: boolean) {
+async function matchPayload(matchId: string, canEdit: boolean, userId?: string) {
   const m = (await pool.query(`${matchSelect} WHERE m.id = $1`, [matchId])).rows[0];
   if (!m) throw new HttpError(404, 'Utakmica ne postoji.');
   const [evRows, rosterRows] = await Promise.all([
@@ -63,6 +64,8 @@ async function matchPayload(matchId: string, canEdit: boolean) {
   return {
     match: m,
     canEdit,
+    // Početak, kraj i rezultat smije upisati i dodijeljeni sudac, ne samo voditelj natjecanja.
+    canScore: canEdit || (!!userId && m.referee_id === userId),
     trackAssists: m.track_assists,
     events,
     teams: {
@@ -101,7 +104,8 @@ async function syncScore(c: PoolClient, matchId: string, force = false) {
 }
 
 matchEvents.get('/:id/events', wrap(async (req, res) => {
-  res.json(await matchPayload(String(req.params.id), !!req.league?.canManage));
+  await promoteDueKickoffs(pool);
+  res.json(await matchPayload(String(req.params.id), !!req.league?.canManage, req.user!.id));
 }));
 
 const eventBody = z.object({
@@ -110,8 +114,10 @@ const eventBody = z.object({
   playerId: z.string().uuid().nullish(),
   assistPlayerId: z.string().uuid().nullish(),
   minute: z.number().int().min(0).max(200).nullish(),
+  /** Nadoknada: 45+2 šalje se kao minute 45, addedMinute 2. */
+  addedMinute: z.number().int().min(1).max(30).nullish(),
   note: z.string().max(200).nullish(),
-});
+}).refine((b) => !b.addedMinute || b.minute != null, { message: 'Nadoknada ide uz minutu (npr. 45+2).', path: ['addedMinute'] });
 
 /** Jedan zapis u tijeku utakmice. Unosi ga samo organizator. */
 matchEvents.post('/:id/events', requireLeagueManager, wrap(async (req, res) => {
@@ -148,10 +154,10 @@ matchEvents.post('/:id/events', requireLeagueManager, wrap(async (req, res) => {
     }
 
     await c.query(
-      `INSERT INTO match_events(match_id, team_id, type, player_id, player_name, assist_player_id, assist_name, minute, note, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      `INSERT INTO match_events(match_id, team_id, type, player_id, player_name, assist_player_id, assist_name, minute, added_minute, note, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [matchId, b.teamId, b.type, b.playerId ?? null, scorerName, b.assistPlayerId ?? null, assistName,
-       b.minute ?? null, b.note?.trim() || null, req.user!.id]);
+       b.minute ?? null, b.addedMinute ?? null, b.note?.trim() || null, req.user!.id]);
     await syncScore(c, matchId);
   });
 
@@ -225,7 +231,7 @@ leagueStats.get('/:id/scorers', wrap(async (req, res) => {
 leagueStats.get('/:id/events', wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT m.id AS match_id, m.home_team_id, m.away_team_id,
-            e.id, e.team_id, e.type, e.minute, e.note, e.created_at,
+            e.id, e.team_id, e.type, e.minute, e.added_minute, e.note, e.created_at,
             e.player_id, COALESCE(p.name, e.player_name) AS player_name,
             e.assist_player_id, COALESCE(ap.name, e.assist_name) AS assist_name
        FROM match_events e
@@ -233,7 +239,7 @@ leagueStats.get('/:id/events', wrap(async (req, res) => {
        LEFT JOIN players p  ON p.id = e.player_id
        LEFT JOIN players ap ON ap.id = e.assist_player_id
       WHERE m.league_id = $1
-      ORDER BY e.minute NULLS LAST, e.created_at`, [req.params.id]);
+      ORDER BY e.minute NULLS LAST, e.added_minute NULLS FIRST, e.created_at`, [req.params.id]);
 
   const byMatch = new Map<string, { home: string; away: string; events: MatchEvent[] }>();
   for (const r of rows) {

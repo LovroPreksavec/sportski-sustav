@@ -5,6 +5,7 @@ import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../lib/auth.js';
 import { leagueAccess, matchAccess, requireLeagueManager, VISIBLE_LEAGUES } from '../lib/access.js';
 import { autoSchedule, findConflicts, scheduleMatch } from '../lib/scheduling.js';
+import { promoteDueKickoffs } from '../lib/match-clock.js';
 import { matchDetails, notifyMatchScheduled } from '../lib/notify.js';
 import {
   advanceWinners, bracketView, defaultKnockoutTeams, defaultLeagueMatches,
@@ -49,6 +50,8 @@ leagues.use('/:id', leagueAccess);
 const formatSettings = z.object({
   outfieldPlayers: z.number().int().min(1).max(10).default(10),
   hasGoalkeeper: z.boolean().default(true),
+  /** Uobičajeno trajanje utakmice: za toliko se zauzme teren kad se upiše samo početak. */
+  matchMinutes: z.number().int().min(10).max(300).optional(),
 });
 
 /**
@@ -135,10 +138,11 @@ series.get('/', wrap(async (_req, res) => {
 export const matchSelect = `
   SELECT m.id, m.league_id, m.round, m.home_team_id, h.name AS home_name, m.away_team_id, a.name AS away_name,
          m.venue_id, v.name AS venue_name, v.active AS venue_active, m.referee_id, r.name AS referee_name,
-         m.starts_at, m.ends_at, m.status, m.home_score, m.away_score, m.home_pens, m.away_pens,
+         m.starts_at, m.ends_at, m.kickoff_at, m.halftime_at, m.second_half_at, m.finished_at, m.status, m.home_score, m.away_score, m.home_pens, m.away_pens,
          m.phase, m.bracket_round, m.slot, m.label, m.home_seed, m.away_seed,
          m.home_source_id, m.away_source_id, m.home_source_role, m.away_source_role,
-         l.name AS league_name, l.season, l.season_label, l.track_assists, l.format, l.visibility
+         l.name AS league_name, l.season, l.season_label, l.track_assists, l.format, l.visibility,
+         l.owner_id AS league_owner_id, l.match_minutes
     FROM matches m
     JOIN leagues l ON l.id = m.league_id
     LEFT JOIN teams h ON h.id = m.home_team_id
@@ -237,8 +241,8 @@ leagues.put('/:id/rules', requireLeagueManager, wrap(async (req, res) => {
 leagues.put('/:id/format', requireLeagueManager, wrap(async (req, res) => {
   const b = formatSettings.parse(req.body);
   const { rows } = await pool.query(
-    'UPDATE leagues SET outfield_players = $2, has_goalkeeper = $3 WHERE id = $1 RETURNING *',
-    [req.params.id, b.outfieldPlayers, b.hasGoalkeeper]);
+    'UPDATE leagues SET outfield_players = $2, has_goalkeeper = $3, match_minutes = COALESCE($4, match_minutes) WHERE id = $1 RETURNING *',
+    [req.params.id, b.outfieldPlayers, b.hasGoalkeeper, b.matchMinutes ?? null]);
   if (!rows[0]) throw new HttpError(404, 'Liga ne postoji.');
   res.json(rows[0]);
 }));
@@ -349,6 +353,7 @@ leagues.post('/:id/autoschedule', requireLeagueManager, wrap(async (req, res) =>
 }));
 
 leagues.get('/:id/matches', wrap(async (req, res) => {
+  await promoteDueKickoffs(pool);
   const { rows } = await pool.query(`${matchSelect} WHERE m.league_id = $1 ORDER BY m.round, m.starts_at NULLS LAST, h.name`, [req.params.id]);
   res.json(rows);
 }));
@@ -490,38 +495,54 @@ matches.use(requireAuth);
 matches.use('/:id', matchAccess);
 
 matches.get('/', wrap(async (req, res) => {
+  await promoteDueKickoffs(pool);
   const q = z.object({ mine: z.enum(['true', 'false']).optional(), upcoming: z.enum(['true', 'false']).optional() }).parse(req.query);
   const u = req.user!;
   const { rows } = await pool.query(
     `${matchSelect}
-      WHERE ($3::text <> 'true' OR m.referee_id = $1
+      WHERE ($3::text <> 'true' OR m.referee_id = $1 OR l.owner_id = $1
              OR m.home_team_id IN (SELECT id FROM teams WHERE captain_id = $1)
              OR m.away_team_id IN (SELECT id FROM teams WHERE captain_id = $1))
         AND ($4::text <> 'true' OR m.status <> 'finished')
         AND ${VISIBLE_LEAGUES}
       ORDER BY m.starts_at NULLS LAST LIMIT 300`,
     [u.id, u.role === 'organizer', q.mine ?? 'false', q.upcoming ?? 'false']);
-  res.json(rows);
+  // Rezultat upisuje voditelj natjecanja ili dodijeljeni sudac – aplikacija po tome nudi unos.
+  res.json(rows.map((m) => ({ ...m, can_score: u.role === 'organizer' || m.league_owner_id === u.id || m.referee_id === u.id })));
 }));
 
+/**
+ * Termin se zadaje samo početkom: kraj se ne zna unaprijed (nadoknada), pa se teren zauzme za uobičajeno
+ * trajanje utakmice natjecanja, a stvarni kraj zabilježi gumb "Završi utakmicu". Kraj se može i zadati.
+ */
+const slotBody = z.object({
+  venueId: z.string().uuid(), startsAt: z.string().datetime(), endsAt: z.string().datetime().nullish(), refereeId: z.string().uuid().nullish(),
+});
+async function slotEnd(matchId: string, startsAt: string, endsAt: string | null | undefined) {
+  if (endsAt) return new Date(endsAt);
+  const l = (await pool.query(
+    'SELECT l.match_minutes FROM matches m JOIN leagues l ON l.id = m.league_id WHERE m.id = $1', [matchId])).rows[0];
+  if (!l) throw new HttpError(404, 'Utakmica ne postoji.');
+  return new Date(new Date(startsAt).getTime() + l.match_minutes * 60_000);
+}
+
 matches.post('/:id/check-slot', requireLeagueManager, wrap(async (req, res) => {
-  const b = z.object({ venueId: z.string().uuid(), startsAt: z.string().datetime(), endsAt: z.string().datetime(), refereeId: z.string().uuid().nullish() }).parse(req.body);
+  const b = slotBody.parse(req.body);
   const m = (await pool.query('SELECT home_team_id, away_team_id FROM matches WHERE id = $1', [req.params.id])).rows[0];
   if (!m) throw new HttpError(404, 'Utakmica ne postoji.');
   res.json(await findConflicts(pool, {
-    venueId: b.venueId, start: new Date(b.startsAt), end: new Date(b.endsAt),
+    venueId: b.venueId, start: new Date(b.startsAt), end: await slotEnd(String(req.params.id), b.startsAt, b.endsAt),
     teamIds: [m.home_team_id, m.away_team_id].filter((id): id is string => !!id),
     refereeId: b.refereeId, excludeMatchId: String(req.params.id),
   }));
 }));
 
 matches.put('/:id/schedule', requireLeagueManager, wrap(async (req, res) => {
-  const b = z.object({
-    venueId: z.string().uuid(), startsAt: z.string().datetime(), endsAt: z.string().datetime(), refereeId: z.string().uuid().nullish(),
-  }).parse(req.body);
+  const b = slotBody.parse(req.body);
+  const endsAt = await slotEnd(String(req.params.id), b.startsAt, b.endsAt);
   const before = await matchDetails(String(req.params.id));
   await tx((c) => scheduleMatch(c, {
-    matchId: String(req.params.id), venueId: b.venueId, startsAt: new Date(b.startsAt), endsAt: new Date(b.endsAt),
+    matchId: String(req.params.id), venueId: b.venueId, startsAt: new Date(b.startsAt), endsAt,
     refereeId: b.refereeId, actorId: req.user!.id,
   }));
   const { rows } = await pool.query(`${matchSelect} WHERE m.id = $1`, [req.params.id]);
