@@ -23,6 +23,8 @@ import PlayerScreen from './src/screens/PlayerScreen';
 import ResultScreen from './src/screens/ResultScreen';
 import EquipmentScreen from './src/screens/EquipmentScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
+import GamesScreen from './src/screens/GamesScreen';
+import GameScreen from './src/screens/GameScreen';
 import { BellButton, NotificationsProvider, NotificationsScreen, useUnread } from './src/notifications';
 import { openLink } from './src/links';
 import { Icon, type IconName } from './src/icons';
@@ -43,6 +45,7 @@ function Tabs() {
       {canCheckIn && <Tab.Screen name="CheckIn" component={CheckInScreen} options={{ title: 'Check-in', tabBarIcon: icon('qr') }} />}
       <Tab.Screen name="Leagues" component={LeaguesScreen} options={{ title: 'Lige', tabBarIcon: icon('trophy') }} />
       <Tab.Screen name="Matches" component={MatchesScreen} options={{ title: 'Utakmice', tabBarIcon: icon('ball') }} />
+      <Tab.Screen name="Games" component={GamesScreen} options={{ title: 'Igraj', tabBarIcon: icon('users') }} />
       <Tab.Screen name="Equipment" component={EquipmentScreen} options={{ title: 'Oprema', tabBarIcon: icon('toolbox') }} />
       <Tab.Screen name="Profile" component={ProfileScreen} options={{ title: 'Profil', tabBarIcon: icon('user') }} />
     </Tab.Navigator>
@@ -84,6 +87,7 @@ function Root() {
           <Stack.Screen name="Player" component={PlayerScreen} options={{ title: 'Igrač' }} />
           <Stack.Screen name="Result" component={ResultScreen} options={{ title: 'Unos rezultata' }} />
           <Stack.Screen name="Watch" component={WatchScreen} options={{ title: 'Prati termin' }} />
+          <Stack.Screen name="Game" component={GameScreen} options={{ title: 'Utakmica' }} />
           <Stack.Screen name="Notifications" component={NotificationsScreen} options={{ title: 'Obavijesti' }} />
         </Stack.Navigator>
       ) : <LoginScreen />}
