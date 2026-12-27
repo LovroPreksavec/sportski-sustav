@@ -166,6 +166,25 @@ iščitati tko što organizira. Na privatni turnir se ne može ni prijaviti ekip
 Voditelj u kartici *Ekipe* kopira poveznicu ili **izda novu** (čime stara prestaje vrijediti). Token vidi samo
 voditelj – dijeljeni odgovor ga ne sadrži.
 
+### Stranica turnira
+Voditelj turnira na webu otvara *Stranica turnira → Uredi stranicu* i dobiva uređivač s **pretpregledom uživo**
+(na širokom ekranu uz tekst, na uskom kao zasebna kartica). Svi koji otvore turnir to vide u kartici **O turniru**,
+na webu i mobitelu:
+
+- **Opis** u ograničenom Markdownu: `# naslov`, `**podebljano**`, `*nakošeno*`, `[tekst](https://…)`, `- popis`,
+  `1. popis`, `> napomena`, `---` i slike u vlastitom retku (više slika zaredom = galerija). Alatna traka umeće
+  oznake, pa ih ne treba pamtiti.
+- **Lokacija**: adresa ili naziv mjesta, uz neobaveznu točnu poveznicu (npr. podijeljenu iz Google Maps).
+  Stranica nudi gumbe *Google Maps* i *Apple Karte*, a web i ugrađenu kartu koja se učitava tek na klik.
+- **Naslovna slika** iznad imena turnira i **slike u opisu**: PNG, JPEG, WebP ili GIF, do 3 MB, najviše 40 po turniru.
+
+Opis se crta iz vlastitog parsera (`web/src/markdown.ts`, ista datoteka u `mobile/src/`), a ne kao HTML, pa ni
+zlonamjeran tekst ne može podmetnuti skriptu. Poveznice smiju voditi samo na `https://`, `http://`, `mailto:` i
+`tel:`, a slike samo s vlastitog poslužitelja (tuđa slika postaje poveznica, jer bi mogla pratiti posjetitelje).
+Vrsta slike provjerava se iz sadržaja datoteke, ne iz zaglavlja. Slike su na `/api/images/<uuid>` bez prijave,
+jer oznaka `<img>` ne šalje token. Adresa je slučajan uuid koji se ne može pogoditi. Za privatni turnir to znači
+da sliku vidi svatko tko dobije njezinu adresu.
+
 ## Kotizacija (opcionalno)
 Pri stvaranju lige/turnira organizator može uključiti **kotizaciju** (iznos po ekipi, valuta i čemu služi).
 Po defaultu je **isključena** – školska i besplatna natjecanja je ne vide nigdje u sučelju. Klupski i ulični
