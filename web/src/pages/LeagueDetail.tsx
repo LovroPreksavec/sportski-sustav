@@ -5,10 +5,10 @@ import {
   type BracketMatch, type BracketView, type League, type LeagueFees, type LeagueFormat, type LeagueScorers,
   type Match, type Series, type Standing, type Team, type Venue, type Visibility,
 } from '../api';
-import { Empty, ErrorBox, Loading, Modal, MoneyInput, StatusBadge } from '../components/ui';
+import { Empty, ErrorBox, Loading, MatchStatus, Modal, MoneyInput, StatusBadge } from '../components/ui';
 import {
   FORMAT_HINT, FORMAT_LABEL, VISIBILITY_HINT, VISIBILITY_LABEL,
-  fmtDateTime, fmtMoney, fromLocalInput, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
+  fmtDateTime, fmtMoney, fmtTime, fromLocalInput, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
 } from '../util';
 import { Icon } from '../components/Icon';
 import ApplyTeam from '../components/ApplyTeam';
@@ -77,9 +77,17 @@ export default function LeagueDetail() {
             </div>
           )}</div>
         <div className="row">
-          {!org && (applicationsOpen
-            ? <button className="primary" onClick={() => setApplying(true)}><Icon name="users" size={16} /> Prijavi ekipu</button>
-            : <span className="badge">Prijave su zatvorene</span>)}
+          {!org && (l.my_application
+            // Na isto natjecanje se šalje samo jedna prijava – umjesto gumba stoji njezino stanje.
+            ? <span className={`badge${l.my_application.status === 'approved' ? ' ok' : ''}`}>
+                <Icon name={l.my_application.status === 'approved' ? 'checkCircle' : 'calendar'} size={14} /> {l.my_application.team_name}:{' '}
+                {l.my_application.status === 'approved' ? 'prijava prihvaćena' : 'prijava čeka odluku'}
+              </span>
+            : !applicationsOpen
+              ? <span className="badge">Prijave su zatvorene</span>
+              : l.can_apply === false
+                ? <span className="badge" title="Za novi pokušaj se javi organizatoru.">Iskorišteni su svi pokušaji prijave</span>
+                : <button className="primary" onClick={() => setApplying(true)}><Icon name="users" size={16} /> Prijavi ekipu</button>)}
           {org && <button className="danger" onClick={remove}>Obriši turnir</button>}
         </div>
       </div>
@@ -176,9 +184,10 @@ function MatchesTab({ league, org }: { league: League; org: boolean }) {
                   </td>
                   <td className="muted hide-sm">{x.venue_name ?? '—'}</td>
                   <td className="muted hide-sm">{x.referee_name ?? 'bez suca'}</td>
-                  <td><StatusBadge status={x.status} /></td>
-                  <td><button className="sm" onClick={() => setFlow(x)} title="Tijek utakmice i statistika">
-                    <Icon name="ball" size={14} /> Tijek</button></td>
+                  <td><MatchStatus m={x} /></td>
+                  <td><button className="sm" onClick={() => setFlow(x)}
+                    title={org ? 'Početak, kraj, rezultat i golovi' : 'Tijek utakmice i statistika'}>
+                    <Icon name="ball" size={14} /> {org && x.status !== 'finished' ? 'Vodi utakmicu' : 'Tijek'}</button></td>
                   {org && <td><button className="sm" onClick={() => setEdit(x)}
                     disabled={x.status === 'finished' || !x.home_team_id || !x.away_team_id}
                     title={!x.home_team_id || !x.away_team_id ? 'Ekipe se znaju tek kad prethodno kolo završi.' : ''}>Termin</button></td>}
@@ -239,14 +248,13 @@ function SlotModal({ match, onClose, onSaved }: { match: Match; onClose: () => v
   const venues = useLoad(() => get<Venue[]>('/venues'), []);
   const referees = useLoad(() => get<Ref[]>('/users/by-role/referee'), []);
   const def = match.starts_at ?? new Date(Date.now() + 86400000).toISOString();
-  const [f, setF] = useState({
-    venueId: match.venue_id ?? '', start: toLocalInput(def),
-    end: toLocalInput(match.ends_at ?? new Date(+new Date(def) + 5400000).toISOString()), refereeId: match.referee_id ?? '',
-  });
+  // Upisuje se samo početak: kraj ovisi o nadoknadi, pa ga se bilježi gumbom „Završi utakmicu".
+  const [f, setF] = useState({ venueId: match.venue_id ?? '', start: toLocalInput(def), refereeId: match.referee_id ?? '' });
+  const minutes = match.match_minutes ?? 90;
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [error, setError] = useState('');
 
-  const body = () => ({ venueId: f.venueId || venues.data?.[0]?.id, startsAt: fromLocalInput(f.start), endsAt: fromLocalInput(f.end), refereeId: f.refereeId || null });
+  const body = () => ({ venueId: f.venueId || venues.data?.[0]?.id, startsAt: fromLocalInput(f.start), refereeId: f.refereeId || null });
   useEffect(() => { // živa provjera konflikata dok korisnik bira termin
     const t = setTimeout(() => {
       if (!venues.data) return;
@@ -269,10 +277,12 @@ function SlotModal({ match, onClose, onSaved }: { match: Match; onClose: () => v
             {venues.data?.filter((v) => v.active).map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </select>
         </label>
-        <div className="form-grid">
-          <label>Početak<input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} required /></label>
-          <label>Kraj<input type="datetime-local" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} required /></label>
-        </div>
+        <label>Početak<input type="datetime-local" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} required /></label>
+        <p className="small muted">
+          Kraj se ne upisuje – ovisi o sudačkoj nadoknadi. Teren se zauzme za {minutes} min (do{' '}
+          {f.start ? fmtTime(new Date(+new Date(f.start) + minutes * 60_000).toISOString()) : '—'}), a stvarni kraj zabilježi
+          gumb „Završi utakmicu" u tijeku utakmice. Trajanje se mijenja u kartici <em>Ekipe</em> → Format ekipe.
+        </p>
         <label>Sudac
           <select value={f.refereeId} onChange={(e) => setF({ ...f, refereeId: e.target.value })}>
             <option value="">— bez suca —</option>
@@ -290,10 +300,11 @@ function SlotModal({ match, onClose, onSaved }: { match: Match; onClose: () => v
 
 /** Format ekipe (10+1, 5+1, 5+0…) – po njemu se provjerava je li prva postava ekipe potpuna. */
 function FormatCard({ league, onChange }: { league: League; onChange: () => void }) {
-  const [f, setF] = useState({ outfieldPlayers: league.outfield_players, hasGoalkeeper: league.has_goalkeeper });
+  const [f, setF] = useState({ outfieldPlayers: league.outfield_players, hasGoalkeeper: league.has_goalkeeper, matchMinutes: league.match_minutes ?? 90 });
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
-  const dirty = f.outfieldPlayers !== league.outfield_players || f.hasGoalkeeper !== league.has_goalkeeper;
+  const dirty = f.outfieldPlayers !== league.outfield_players || f.hasGoalkeeper !== league.has_goalkeeper
+    || f.matchMinutes !== (league.match_minutes ?? 90);
 
   async function save(e: FormEvent) {
     e.preventDefault(); setError(''); setMsg('');
@@ -315,6 +326,9 @@ function FormatCard({ league, onChange }: { league: League; onChange: () => void
         <label className="check" style={{ alignSelf: 'center' }}>
           <input type="checkbox" checked={f.hasGoalkeeper} onChange={(e) => setF({ ...f, hasGoalkeeper: e.target.checked })} />
           <span>Igra se s vratarom</span>
+        </label>
+        <label title={'Za toliko se zauzme teren kad se upiše samo početak; stvarni kraj bilježi gumb „Završi utakmicu".'}>Trajanje utakmice (min)
+          <input type="number" min={10} max={300} value={f.matchMinutes} onChange={(e) => setF({ ...f, matchMinutes: +e.target.value })} />
         </label>
         <div><div className="small muted">Format</div><div className="stat" style={{ fontSize: '1.4rem' }}>{f.outfieldPlayers}+{f.hasGoalkeeper ? 1 : 0}</div></div>
         <button className="primary" disabled={!dirty}>Spremi format</button>

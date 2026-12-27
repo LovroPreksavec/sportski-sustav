@@ -6,6 +6,7 @@ import {
   type BracketMatch, type BracketView, type League, type LeagueScorers, type Match, type Standing, type Team,
 } from '../api';
 import { useTheme } from '../theme';
+import { LiveTag } from '../clock';
 import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, T, s } from '../ui';
 import { Icon } from '../icons';
 import { FORMAT_LABEL, fmtMoney, LEAGUE_STATUS, VISIBILITY_LABEL } from './LeaguesScreen';
@@ -101,9 +102,16 @@ export default function LeagueScreen({ route, navigation }: any) {
 
       {manage && <ManageCard league={league} onChange={load} />}
 
-      {!manage && (applicationsOpen
-        ? <Btn title="Prijavi ekipu na ovo natjecanje" onPress={() => navigation.navigate('Apply', { league })} />
-        : <Banner kind="info" icon="clock">Prijave su zatvorene – raspored je već određen.</Banner>)}
+      {!manage && (league.my_application
+        // Na isto natjecanje se šalje samo jedna prijava – umjesto gumba stoji njezino stanje.
+        ? (league.my_application.status === 'approved'
+          ? <Banner kind="ok" icon="checkCircle">Prijava ekipe {league.my_application.team_name} je prihvaćena.</Banner>
+          : <Banner kind="info" icon="clock">Prijava ekipe {league.my_application.team_name} čeka odluku organizatora.</Banner>)
+        : !applicationsOpen
+          ? <Banner kind="info" icon="clock">Prijave su zatvorene – raspored je već određen.</Banner>
+          : league.can_apply === false
+            ? <Banner kind="warn">Iskorišteni su svi pokušaji prijave na ovo natjecanje. Za novi se javi organizatoru.</Banner>
+            : <Btn title="Prijavi ekipu na ovo natjecanje" onPress={() => navigation.navigate('Apply', { league })} />)}
 
       <View style={s.wrap}>
         {league.format !== 'knockout' && <Chip label="Tablica" active={tab === 'table'} onPress={() => setTab('table')} />}
@@ -192,7 +200,7 @@ export default function LeagueScreen({ route, navigation }: any) {
                       </View>
                     )}
                     {m.home_pens != null && <Muted>Jedanaesterci: {m.home_pens} : {m.away_pens}</Muted>}
-                    {m.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
+                    <LiveTag m={m} />
                   </Card>
                 </Pressable>
               );

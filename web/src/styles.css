@@ -124,10 +124,39 @@ th, td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(-
 th { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .table-wrap { overflow-x: auto; }
+
+/* Sastav ekipe: grupe redom kao na terenu, broj na dresu u krugu, tihi gumbi uz desni rub. */
+.roster td { vertical-align: middle; }
+.roster tbody + tbody .roster-group th { padding-top: 1.1rem; }
+.roster-group th { border-bottom: 2px solid var(--border); }
+.roster .shirt-cell { width: 3.2rem; }
+.roster .shirt {
+  display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent);
+  font-weight: 800; font-size: .9rem; font-variant-numeric: tabular-nums;
+}
+.roster .shirt.empty { background: var(--surface-2); color: var(--muted); }
+.roster-name { width: 100%; white-space: normal; }
+.roster-name a { font-weight: 600; color: inherit; text-decoration: none; }
+.roster-name a:hover { color: var(--accent); text-decoration: underline; }
+.roster .row-actions { text-align: right; }
+.roster .row-actions button + button { margin-left: .35rem; }
+.roster tr .ghost-icon { background: transparent; border-color: transparent; color: var(--muted); }
+.roster tr:hover .ghost-icon, .roster .ghost-icon:focus-visible { border-color: var(--border); color: inherit; }
+.roster tr .ghost-icon.danger:hover { color: var(--danger); }
+.roster .editing td { background: var(--surface-2); }
+.roster .shirt-input { width: 4.2rem; }
+.roster .editing input:not(.shirt-input) { width: 100%; min-width: 10rem; }
 .badge { display: inline-block; padding: .1rem .55rem; border-radius: 999px; font-size: .75rem; font-weight: 700; background: var(--surface-2); }
 .badge.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
 .badge.warn { background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--warn); }
 .badge.danger { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+/* Sat utakmice: minuta (45+2') uz oznaku uživo. */
+.clock { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.clock-minute { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.minute-field { display: flex; gap: .4rem; align-items: center; }
+.minute-field input { flex: 1; min-width: 0; }
+.badge.kickoff { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .badge.live { background: var(--danger); color: #fff; animation: pulse 1.4s infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
 .alert { padding: .7rem .9rem; border-radius: 10px; border: 1px solid; }
@@ -138,6 +167,19 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tabs button[aria-selected='true'] { color: var(--accent); border-bottom-color: var(--accent); }
 .modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 60; display: grid; place-items: center; padding: 1rem; }
 .modal { background: var(--surface); border-radius: 16px; padding: 1.25rem; width: min(520px, 100%); max-height: 90vh; overflow: auto; box-shadow: var(--shadow); }
+.modal.wide { width: min(1100px, 100%); }
+/* Na uskom ekranu široki prozor zauzme cijelu stranicu, da sastav ekipe stane bez skraćivanja. */
+@media (max-width: 760px) {
+  .modal-back:has(> .modal.wide) { padding: 0; }
+  .modal.wide { width: 100%; height: 100%; max-height: none; border-radius: 0; }
+}
+/* Sastav u prijavi ekipe: ime dobiva najviše mjesta, ostali stupci su uski ali čitljivi. */
+.roster-table { min-width: 560px; }
+.roster-table td, .roster-table th { padding-inline: .3rem; }
+.roster-table input:not([type="checkbox"]), .roster-table select { width: 100%; }
+.roster-table .col-name { min-width: 220px; }
+.roster-table .col-pos { min-width: 150px; }
+.roster-table .col-nr { width: 84px; }
 .theme-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .theme-opt { padding: .75rem; border-radius: 14px; border: 2px solid var(--border); background: var(--surface); display: grid; gap: .5rem; text-align: left; }
 .theme-opt[aria-pressed='true'] { border-color: var(--accent); }
@@ -145,6 +187,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .swatch i { flex: 1; }
 .auth { min-height: 100%; display: grid; place-items: center; padding: 1rem; }
 .auth .card { width: min(420px, 100%); display: grid; gap: 1rem; }
+.captcha { display: grid; gap: .5rem; }
+.captcha-img { display: flex; align-items: center; gap: .5rem; }
+/* Slika ima vlastitu svijetlu pozadinu, pa je čitljiva i u tamnoj temi. */
+.captcha-img img, .captcha-img > span { width: 200px; height: 70px; border-radius: 8px; display: grid; place-items: center; user-select: none; }
 .empty { text-align: center; padding: 2rem 1rem; color: var(--muted); }
 
 /* ===== Tjedni kalendar termina ===== */
@@ -225,14 +271,41 @@ label.check input { width: auto; }
   background: var(--accent); color: var(--accent-contrast); font-weight: 800; font-size: .8rem;
 }
 .jersey .nm { font-size: .72rem; line-height: 1.15; overflow-wrap: anywhere; }
+/* Interaktivna postava: povlačenje igrača između linija i klupe. */
+.pitch-wrap { display: grid; gap: .6rem; align-content: start; }
+.pitch-line { border-radius: 10px; padding: .25rem 0 .25rem 2.4rem; transition: background .12s, outline-color .12s; outline: 2px dashed transparent; outline-offset: -2px; }
+.pitch-line .line-tag b { color: var(--text); }
+.jersey.drag { cursor: grab; touch-action: none; user-select: none; font: inherit; color: inherit; }
+.jersey.drag:active { cursor: grabbing; }
+.jersey.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
+.jersey.dragging { opacity: .35; }
+.drop-target { outline-color: color-mix(in srgb, var(--accent) 60%, transparent); cursor: pointer; }
+.drop-hover { background: color-mix(in srgb, var(--accent) 18%, transparent); outline-color: var(--accent); }
+.drag-ghost { position: fixed; z-index: 100; pointer-events: none; transform: translate(-50%, -60%) rotate(-4deg); }
+.drag-ghost .jersey { box-shadow: 0 10px 24px rgba(0, 0, 0, .25); }
+.bench {
+  border: 1px dashed var(--border); border-radius: 12px; padding: .6rem .75rem; background: var(--surface-2);
+  outline: 2px dashed transparent; outline-offset: -2px; transition: background .12s, outline-color .12s;
+  position: relative;
+}
+/* Mjesto na koje će igrač pasti unutar linije ili klupe. */
+.drop-caret { position: absolute; width: 4px; border-radius: 2px; background: var(--accent); pointer-events: none; z-index: 2;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.bench-title { font-weight: 700; font-size: .85rem; margin-bottom: .4rem; }
+.bench-players { display: flex; flex-wrap: wrap; gap: .5rem; min-height: 2.6rem; align-items: center; }
 .formation-label { font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
+.line-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.line-counts > div { display: grid; gap: .1rem; padding: .5rem .6rem; border-radius: 10px; background: var(--surface-2); }
+.line-counts strong { font-size: 1.3rem; }
+/* Četiri linije u jednom redu, a klupa ispod njih preko cijele širine (od napada do vratara), sadržaj u sredini. */
+.line-counts > .bench-count { grid-column: 1 / -1; justify-items: center; text-align: center; }
 
 /* Tijek utakmice: golovi po minutama. */
 .timeline { list-style: none; display: grid; gap: .1rem; }
 .timeline li { display: flex; align-items: center; gap: .6rem; padding: .45rem .2rem; border-bottom: 1px solid var(--border); }
 .timeline li:last-child { border-bottom: none; }
 .timeline .icon { color: var(--accent); flex: none; }
-.timeline .min { width: 2.6rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; font-weight: 700; }
+.timeline .min { width: 3.4rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; font-weight: 700; }
 .timeline .grow .icon { color: var(--muted); }
 /* Poveznica u obliku značke (npr. prijelaz na prošlogodišnje izdanje turnira). */
 a.badge { text-decoration: none; }

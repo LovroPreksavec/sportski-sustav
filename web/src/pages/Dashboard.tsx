@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { get, type Booking, type DamageReport, type Match } from '../api';
 import { useAuth } from '../auth';
-import { Empty, ErrorBox, Loading, StatusBadge } from '../components/ui';
+import { Empty, ErrorBox, Loading, MatchStatus } from '../components/ui';
 import { fmtDateTime, SEVERITY, useLoad } from '../util';
 import { Icon } from '../components/Icon';
 import { MyApplications } from '../components/Applications';
@@ -40,7 +40,7 @@ export default function Dashboard() {
                 <td><strong>{m.home_name}</strong> – <strong>{m.away_name}</strong></td>
                 <td className="muted">{m.venue_name ?? 'teren nije određen'}</td>
                 <td className="num">{m.status !== 'scheduled' ? `${m.home_score} : ${m.away_score}` : ''}</td>
-                <td><StatusBadge status={m.status} /></td>
+                <td><MatchStatus m={m} /></td>
               </tr>
             ))}
           </tbody></table></div>

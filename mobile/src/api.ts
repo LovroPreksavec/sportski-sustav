@@ -76,6 +76,14 @@ export interface Match {
   status: 'scheduled' | 'live' | 'finished'; home_score: number | null; away_score: number | null;
   home_pens?: number | null; away_pens?: number | null;
   referee_id: string | null;
+  /** Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu". */
+  kickoff_at?: string | null; finished_at?: string | null;
+  /** Kraj prvog i početak drugog poluvremena – po njima se računa minuta (i nadoknada). */
+  halftime_at?: string | null; second_half_at?: string | null;
+  /** Uobičajeno trajanje utakmice natjecanja (min). */
+  match_minutes?: number;
+  /** Smije li prijavljeni korisnik upisivati rezultat (voditelj natjecanja ili dodijeljeni sudac). */
+  can_score?: boolean;
   /** Mjesto u natjecanju: ligaška faza, eliminacija ili utakmica za 3. mjesto. */
   phase?: 'league' | 'knockout' | 'third_place';
   bracket_round?: number | null; label?: string | null;
@@ -87,6 +95,10 @@ export interface Booking { id: string; venueId: string; venueName: string; title
 export interface Venue { id: string; name: string; kind: string; active: boolean }
 export interface Equipment { id: string; name: string; category: string; status: 'ok' | 'damaged' | 'retired' }
 export interface Watch { id: string; venueName: string; start: string; end: string }
+/** Captcha za registraciju: slika (SVG) i id koji se vraća uz prepisane znakove. */
+export interface Captcha { id: string; svg: string; expiresInSec: number }
+export interface CaptchaAnswer { captchaId: string; captchaAnswer: string }
+
 export interface LeagueEdition { id: string; name: string; season: number; season_label: string | null; status: string }
 /** Način igranja turnira. */
 export type LeagueFormat = 'league' | 'knockout' | 'hybrid';
@@ -106,6 +118,10 @@ export interface League {
   editions?: LeagueEdition[];
   /** Turnir vodi onaj tko ga je napravio; globalni organizator vodi sve. */
   owner_id: string | null; owner_name?: string | null; can_manage?: boolean;
+  /** Vlastita prijava koja čeka odluku ili je prihvaćena (na isto natjecanje šalje se samo jedna). */
+  my_application?: { id: string; status: 'pending' | 'approved'; team_name: string } | null;
+  /** Smije li korisnik poslati prijavu (nema aktivne i nije potrošio sve pokušaje). */
+  can_apply?: boolean;
   share_token?: string;
   visibility: Visibility;
   format: LeagueFormat; third_place: boolean; league_matches: number | null; knockout_teams: number | null;
@@ -139,7 +155,11 @@ export interface Standing {
 
 // ---- Sastav ekipe i formacija ----
 export type Position = 'GK' | 'DEF' | 'MID' | 'FWD';
-export interface Player { id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean }
+export interface Player {
+  id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean;
+  /** Mjesto unutar linije slijeva nadesno (ili na klupi); null = nije složeno, ide iza složenih. */
+  order?: number | null;
+}
 export interface Formation {
   label: string; lines: { position: Position; count: number }[];
   goalkeepers: number; outfield: number; format: string; valid: boolean; problems: string[];
@@ -157,6 +177,8 @@ export interface MatchEvent {
   id: string; type: MatchEventType;
   /** Ekipa kojoj gol ulazi u rezultat (kod autogola je to protivnik strijelca). */
   teamId: string; minute: number | null;
+  /** Sudačka nadoknada: 45+2 je minute 45, addedMinute 2. */
+  addedMinute?: number | null;
   playerId: string | null; playerName: string | null;
   assistPlayerId: string | null; assistName: string | null;
   note: string | null; createdAt: string;
@@ -169,6 +191,8 @@ export interface MatchPlayerStat {
 export interface MatchSide { id: string | null; name: string | null; players: Player[] }
 export interface MatchEvents {
   match: Match; canEdit: boolean; trackAssists: boolean;
+  /** Početak, kraj i rezultat: voditelj natjecanja ili dodijeljeni sudac. */
+  canScore: boolean;
   events: MatchEvent[];
   teams: { home: MatchSide; away: MatchSide };
   stats: MatchPlayerStat[];

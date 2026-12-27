@@ -82,6 +82,10 @@ export interface Venue { id: string; name: string; kind: string; location: strin
 export interface Team { id: string; name: string; captain_id: string | null; captain_name: string | null; player_count?: number }
 export interface LeagueEdition { id: string; name: string; season: number; season_label: string | null; status: string }
 /** Način igranja turnira. */
+/** Captcha za registraciju: slika (SVG) i id koji se vraća uz prepisane znakove. */
+export interface Captcha { id: string; svg: string; expiresInSec: number }
+export interface CaptchaAnswer { captchaId: string; captchaAnswer: string }
+
 export type LeagueFormat = 'league' | 'knockout' | 'hybrid';
 /** Tko smije vidjeti turnir. */
 export type Visibility = 'public' | 'private' | 'link';
@@ -90,6 +94,10 @@ export interface League {
   rounds: 1 | 2; status: string; team_count?: number; match_count?: number; teams?: { id: string; name: string }[];
   /** Turnir vodi onaj tko ga je napravio; globalni organizator vodi sve. */
   owner_id: string | null; owner_name?: string | null; can_manage?: boolean;
+  /** Vlastita prijava koja čeka odluku ili je prihvaćena (na isto natjecanje šalje se samo jedna). */
+  my_application?: { id: string; status: 'pending' | 'approved'; team_name: string } | null;
+  /** Smije li korisnik poslati prijavu (nema aktivne i nije potrošio sve pokušaje). */
+  can_apply?: boolean;
   /** Vidi ga samo voditelj – iz njega se slaže poveznica za dijeljenje. */
   share_token?: string;
   visibility: Visibility;
@@ -98,6 +106,8 @@ export interface League {
   league_open?: number;
   /** Format ekipe: igrači u polju + vratar (10+1, 5+1, 5+0…). */
   outfield_players: number; has_goalkeeper: boolean;
+  /** Uobičajeno trajanje utakmice (min); teren se zauzme za toliko kad se upiše samo početak. */
+  match_minutes?: number;
   /** Kotizacija je opcionalna; fee_amount stiže iz baze kao numeric (string). */
   fee_enabled?: boolean; fee_amount?: number | string; fee_currency?: string; fee_note?: string | null;
   /**
@@ -126,6 +136,15 @@ export interface Match {
   home_team_id: string | null; home_name: string | null; away_team_id: string | null; away_name: string | null;
   venue_id: string | null; venue_name: string | null; referee_id: string | null; referee_name: string | null;
   starts_at: string | null; ends_at: string | null; status: 'scheduled' | 'live' | 'finished';
+  /**
+   * Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu".
+   * Početak u budućnosti je najavljen: utakmica je još zakazana i sama krene u to vrijeme.
+   */
+  kickoff_at?: string | null; finished_at?: string | null;
+  /** Kraj prvog i početak drugog poluvremena – po njima se računa minuta utakmice (i nadoknada). */
+  halftime_at?: string | null; second_half_at?: string | null;
+  /** Uobičajeno trajanje utakmice natjecanja: za toliko se zauzme teren kad se upiše samo početak. */
+  match_minutes?: number;
   home_score: number | null; away_score: number | null;
   home_pens?: number | null; away_pens?: number | null;
   /** Mjesto u natjecanju: ligaška faza, eliminacija ili utakmica za 3. mjesto. */
@@ -165,7 +184,11 @@ export interface Booking {
 }
 // ---- Sastav ekipe i formacija ----
 export type Position = 'GK' | 'DEF' | 'MID' | 'FWD';
-export interface Player { id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean }
+export interface Player {
+  id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean;
+  /** Mjesto unutar linije slijeva nadesno (ili na klupi); null = nije složeno, ide iza složenih. */
+  order?: number | null;
+}
 export interface Formation {
   label: string; lines: { position: Position; count: number }[];
   goalkeepers: number; outfield: number; format: string; valid: boolean; problems: string[];
@@ -182,6 +205,8 @@ export interface MatchEvent {
   id: string; type: MatchEventType;
   /** Ekipa kojoj gol ulazi u rezultat (kod autogola je to protivnik strijelca). */
   teamId: string; minute: number | null;
+  /** Sudačka nadoknada: 45+2 je minute 45, addedMinute 2. */
+  addedMinute?: number | null;
   playerId: string | null; playerName: string | null;
   assistPlayerId: string | null; assistName: string | null;
   note: string | null; createdAt: string;
@@ -194,6 +219,8 @@ export interface MatchPlayerStat {
 export interface MatchSide { id: string | null; name: string | null; players: Player[] }
 export interface MatchEvents {
   match: Match; canEdit: boolean; trackAssists: boolean;
+  /** Početak, kraj i rezultat: voditelj natjecanja ili dodijeljeni sudac. */
+  canScore: boolean;
   events: MatchEvent[];
   teams: { home: MatchSide; away: MatchSide };
   stats: MatchPlayerStat[];

@@ -19,6 +19,7 @@ const PATHS = {
   eye: <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
   eyeOff: <><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" /></>,
   mail: <><rect x="2.5" y="5" width="19" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
+  edit: <><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>,
   trash: <><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5.5 6l1 14a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1l1-14" /><path d="M10 11v6M14 11v6" /></>,
   coins: <><ellipse cx="9" cy="6" rx="6.5" ry="3" /><path d="M2.5 6v5c0 1.7 2.9 3 6.5 3s6.5-1.3 6.5-3V6" /><path d="M2.5 11v5c0 1.7 2.9 3 6.5 3 1 0 2-.1 2.8-.3" /><circle cx="17" cy="16" r="4.5" /><path d="M17 14v4M15.6 15.2h2.1M16.3 16.8h2" /></>,
   bell: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
@@ -31,6 +32,8 @@ const PATHS = {
   bracket: <><path d="M3 5h4a2 2 0 0 1 2 2v10a2 2 0 0 0 2 2h2" /><path d="M3 19h4" /><path d="M13 12h3M16 12h5" /><circle cx="19.5" cy="12" r="1.5" /></>,
   link: <><path d="M10 13a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11.2 6" /><path d="M14 11a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7L12.8 18" /></>,
   lock: <><rect x="4.5" y="10" width="15" height="10.5" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v3" /></>,
+  // Nova captcha.
+  refresh: <><path d="M20 11.5A8 8 0 1 1 17.7 6" /><path d="M20 3.5V9h-5.5" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

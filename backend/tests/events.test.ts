@@ -12,7 +12,7 @@ const roster: RosterPlayer[] = [
 
 let n = 0;
 const ev = (e: Partial<MatchEvent>): MatchEvent => ({
-  id: `e${++n}`, type: 'goal', teamId: HOME, minute: null, playerId: null, playerName: null,
+  id: `e${++n}`, type: 'goal', teamId: HOME, minute: null, addedMinute: null, playerId: null, playerName: null,
   assistPlayerId: null, assistName: null, note: null, createdAt: '2026-01-01T12:00:00Z', ...e,
 });
 
@@ -69,14 +69,15 @@ describe('tijek utakmice: učinak po igraču', () => {
 });
 
 describe('sažetak strijelaca za popis utakmica', () => {
-  it('spaja minute istog strijelca i označava autogol', () => {
+  it('spaja minute istog strijelca (i nadoknadu) i označava autogol', () => {
     const events = [
       ev({ teamId: HOME, playerId: 'h1', playerName: 'Ivan Horvat', minute: 12 }),
       ev({ teamId: HOME, playerId: 'h1', playerName: 'Ivan Horvat', minute: 34 }),
+      ev({ teamId: HOME, playerId: 'h1', playerName: 'Ivan Horvat', minute: 45, addedMinute: 2 }),
       ev({ teamId: AWAY, type: 'own_goal', playerId: 'h2', playerName: 'Luka Lukić', minute: 50 }),
     ];
     const s = scorerSummary(events, HOME, AWAY);
-    expect(s.home).toEqual(["Ivan Horvat 12', 34'"]);
+    expect(s.home).toEqual(["Ivan Horvat 12', 34', 45+2'"]);
     expect(s.away).toEqual(["Luka Lukić (ag) 50'"]);
   });
 });

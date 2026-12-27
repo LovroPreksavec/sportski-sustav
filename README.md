@@ -76,6 +76,31 @@ Otvaranje poveznice potvrđuje adresu i odmah prijavljuje korisnika na webu.
 
 Korisnici stvoreni prije ove značajke (i demo korisnici iz `seed`) smatraju se potvrđenima.
 
+### Zaštita od lažnih računa
+Masovno otvaranje računa koče četiri prepreke, redom kojim ih zahtjev prolazi:
+
+1. **Captcha u obrascu registracije** (web i mobitel): korisnik prepiše 5 znakova sa slike. Captcha je vlastita
+   (`backend/src/lib/captcha.ts`), bez vanjskog servisa – reCAPTCHA/Turnstile traže stalnu domenu, a testni tunel
+   je mijenja pri svakom pokretanju. Slika je SVG **bez ijednog `<text>` elementa**: svaki znak je nacrtan potezima,
+   točke su nasumično pomaknute, znakovi zakrenuti, kroz sliku idu linije iste debljine kao slova, a elementi su
+   ispremiješani, pa ni redoslijed u dokumentu ne odaje rješenje. Odgovor ostaje na poslužitelju, vrijedi 10 minuta i
+   provjerava se **jednom** – kriv pokušaj troši captchu, pa je nema smisla pogađati. Captcha se provjerava prva, pa
+   skripta bez nje ne saznaje ni postoji li email.
+2. **Najviše 10 novih računa po IP adresi na sat** (`REGISTER_LIMIT_PER_HOUR`). Broje se samo uspješne registracije,
+   pa krivo prepisana captcha ne troši kvotu; pogađanje ograničava limit od 60 captcha po IP-u u 15 minuta.
+3. **Bez adresa za jednokratnu upotrebu** (mailinator, yopmail, 10minutemail… – popis u `lib/disposable-email.ts`).
+4. **Potvrda emaila** – račun ništa ne može dok se adresa ne potvrdi.
+
+| Varijabla | Zadano | Opis |
+|---|---|---|
+| `CAPTCHA` | – | `off` isključuje captchu (samo za skripte nad lokalnom instancom, nikad javno) |
+| `REGISTER_LIMIT_PER_HOUR` | 10 | novih računa po IP-u u sat vremena |
+| `APPLICATION_LIMIT_PER_HOUR` | 10 | prijava ekipa po korisniku u sat vremena (sva natjecanja zajedno) |
+
+> Captche koje čekaju odgovor čuvaju se u memoriji procesa (najviše 10 000), pa restart poslužitelja poništi
+> otvorene obrasce – korisnik samo zatraži novu sliku. Ako se API ikad pokrene u više procesa, spremište treba
+> premjestiti u bazu.
+
 ## Brisanje računa
 Web → Postavke (ili Profil na mobitelu) → *Obriši račun*: upiše se lozinka, stiže mail s poveznicom `…/brisanje-racuna?token=…`
 (vrijedi 1 h), a brisanje se potvrđuje klikom na toj stranici. Zatim stiže mail „Račun je obrisan".
@@ -95,12 +120,14 @@ Provjereno (pregled koda + skripta `backend/security/attack.py` koja aktivno nap
 | **Krivotvoreni JWT** | Odbijeno – potpis se provjerava, `alg=none` i izmijenjeni payload ne prolaze (fiksiran `HS256`). |
 | **Ovlasti / IDOR** | Kapetan/sudac ne mogu radnje organizatora; tuđu rezervaciju ne mogu otkazati; obrisan račun i promjena uloge vrijede odmah (provjera u bazi). |
 | **DoS – tijelo zahtjeva** | Ograničeno na 200 kB (`413`). |
+| **Masovni lažni računi** | Captcha na registraciji, 10 računa/h po IP-u, bez jednokratnih adresa, obavezna potvrda emaila. |
+| **Spam prijava na turnir** | Jedna aktivna prijava po korisniku po natjecanju (najviše 3 pokušaja), 10 prijava/h po korisniku. |
 
 Popravljeno u sklopu pregleda:
 - **API se veže na `127.0.0.1`** u produkciji (`HOST`), pa nije izravno izložen na internetu – promet ide samo kroz Cloudflare tunel (HTTPS + zaštita od DDoS-a). Prije je port 4100 bio dostupan na javnom IP-u preko običnog HTTP-a.
 - Preveliko tijelo vraća `413` (prije `500`); JWT fiksiran na `HS256`.
 
-Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika iza istog NAT-a (škola) dijeli kvotu, pa za javni pristup razmisli o rate limitu na razini Cloudflarea; registracija/prijava razlikuju postojeći od nepostojećeg emaila (otkrivanje postojanja računa) što je svjestan kompromis radi korisničkog iskustva.
+Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika iza istog NAT-a (škola) dijeli kvotu, pa za javni pristup razmisli o rate limitu na razini Cloudflarea; registracija razlikuje postojeći od nepostojećeg emaila (otkrivanje postojanja računa) što je svjestan kompromis radi korisničkog iskustva – ali tek nakon riješene captche, pa se ne da skriptom provjeriti popis adresa.
 
 > `attack.py` je za testiranje nad **vlastitom** instancom: `python3 backend/security/attack.py` (traži pokrenut API na `localhost:4100` s demo podacima).
 
@@ -163,14 +190,29 @@ Ekipe se prijavljuju **same**, bez da ih organizator unosi ručno:
 Prijave se zatvaraju čim je generiran raspored (ili je natjecanje završeno), jer parovi tada više ne bi bili točni.
 Prijavu se dok čeka odluku može povući, a prilog zamijeniti.
 
+**Jedna prijava po korisniku.** Na isto natjecanje korisnik ima najviše jednu aktivnu prijavu (na čekanju ili
+prihvaćenu) – inače bi svaka nova prijava stvorila novu ekipu i zatrpala voditelja. Nakon povlačenja ili odbijanja
+smije pokušati ponovno, ali **najviše 3 puta ukupno** po natjecanju (krug „prijavi → povuci" se ne može vrtjeti
+unedogled); za više se javlja organizatoru. Provjera se radi uz zaključan redak korisnika, pa ni istodobni zahtjevi
+ne prolaze dvaput (testirano: 5 paralelnih → točno 1 uspije), i to prije stvaranja ekipe – odbijena prijava ne
+ostavlja ekipu za sobom. Uz to vrijedi limit od 10 prijava na sat po korisniku na sva natjecanja zajedno.
+Sučelje umjesto gumba *Prijavi ekipu* prikazuje stanje vlastite prijave.
+
 **Format ekipe** je postavka natjecanja: koliko je igrača u polju i igra li se s vratarom – `10+1` (nogomet),
 `5+1` (mali nogomet), `5+0` (bez vratara). Zapisuje se pri stvaranju lige, a mijenja u kartici *Ekipe*.
 
 **Formacija** se ne upisuje nego **proizlazi iz pozicija igrača** prve postave: broj igrača u obrani, veznom
 redu i napadu daje zapis poput `4-3-3` za format 10+1 ili `2-1-2` za format 5+1. Igrači na klupi se ne broje.
-Stranica ekipe crta postavu na terenu i javlja što ne valja („u prvoj postavi nedostaje 2 igrača",
-„nije određen vratar"). Na webu kapetan može upisati željenu formaciju (npr. `4-3-3`) i sustav rasporedi igrače
-po linijama; na mobitelu se pozicija mijenja dodirom.
+Stranica ekipe crta postavu na terenu **s klupom ispod** i javlja što ne valja („u prvoj postavi nedostaje 2 igrača",
+„nije određen vratar"). Linije se prikazuju i broje odozgo prema dolje kao na terenu: **napad, vezni red, obrana,
+vratar** (zapis formacije i dalje ide od obrane, jer se formacije tako pišu: `4-3-3` = 4 obrane, 3 vezna, 3 napadača).
+
+Kapetan **povlači igrače** (mišem ili prstom, na webu i na mobitelu) na drugu liniju ili na klupu – formacija se
+preračuna odmah. Povlačenjem se mijenja i **raspored unutar linije** (slijeva nadesno), npr. desetka u sredinu
+veznog reda; oznaka pokazuje gdje će igrač pasti, a raspored se pamti (`players.line_order`). Isto se može i bez
+povlačenja: dodir (ili Enter) na igrača ga odabere, a dodir na liniju ili klupu ga premjesti na njezin kraj; na webu
+ga strelice ←/→ pomiču unutar linije. Tablica sastava služi samo za podatke: ime, broj na dresu i uklanjanje igrača. Na webu se može upisati
+i cijela formacija (npr. `4-3-3`), pa sustav sam rasporedi igrače po linijama.
 
 > Prilozi se čuvaju u bazi (`application_documents.content`), pa jedan backup baze pokriva i dokumente,
 > a nema zasebnog spremišta za podesiti. Dopušteni su PDF, JPEG, PNG, WEBP i HEIC.
@@ -188,6 +230,31 @@ unosi se uz teren, u nekoliko dodira.
 - **Asistencije** se bilježe samo ako natjecanje to traži (`Bilježi asistencije`); gdje se ne prate, izbornik ih ni ne nudi.
 - Strijelac i asistent moraju biti u sastavu svoje ekipe, a ime se **prepisuje u zapis**, pa povijest ostaje čitljiva
   i kad kapetan kasnije makne igrača iz sastava.
+
+### Početak i kraj utakmice (nadoknada)
+Kraj utakmice se ne zna unaprijed – sudac dosuđuje nadoknadu. Zato se pri zakazivanju (*Termin*) upisuje
+**samo početak**, a teren, ekipe i sudac se zauzmu za uobičajeno **trajanje utakmice** natjecanja (zadano 90 min,
+mijenja se u kartici *Ekipe* → Format ekipe).
+
+Na samoj utakmici (web → *Utakmice* → **Vodi utakmicu**, mobitel → utakmica):
+1. **Početak utakmice** – „počinje sada" ili upisano vrijeme ako se gumb nije stisnuo na vrijeme. Utakmica ide *uživo* (0 : 0).
+   Vrijeme se smije upisati i **unaprijed** (do kraja zakazanog termina) – to je najavljeni početak: svi ga vide na
+   popisu utakmica („počinje u 18:15"), a utakmica u to vrijeme sama ide uživo.
+2. **Kraj 1. poluvremena** i **početak 2. poluvremena** – sada ili upisano vrijeme. Po njima se računa minuta utakmice:
+   nakon isteka poluvremena (pola trajanja utakmice) broji se **sudačka nadoknada** (45+2'), a drugo poluvrijeme kreće
+   od 46'. Minuta se vidi uz oznaku *uživo* i sama se predloži pri unosu gola; gol u nadoknadi upisuje se kao `45+2`
+   (sprema se kao minuta 45 i nadoknada 2, pa se slaže prije gola u 46. minuti).
+3. **Završi utakmicu** – konačni rezultat ulazi u tablicu, a **kraj je trenutak kad je gumb stisnut**, pa se nadoknada
+   sama uračuna. Rezultat je onaj iz zabilježenih golova (ili upisan ručno).
+
+Zauzeće termina se tada svede na stvarno trajanje: raniji kraj **oslobađa teren** (javlja se onima koji ga prate),
+a nadoknada ga **produži** ako je teren poslije slobodan; ako nije, ostaje zakazani termin, a stvarni kraj se ipak
+zabilježi. Rezultat upisan više od sat vremena nakon zakazanog kraja smatra se naknadnim unosom i ne razvlači termin.
+Početak, poluvrijeme i kraj smiju upisati voditelj natjecanja i **dodijeljeni sudac**.
+
+**Unos rezultata na mobitelu** (brojač golova, radi i bez mreže) otvara se s utakmice ili iz kartice *Utakmice* –
+nudi se voditelju natjecanja (i vlasniku turnira, ne samo globalnom organizatoru) i sucu te utakmice. Konačni
+rezultat poslan s mobitela bilježi kraj utakmice u trenutku unosa na uređaju, i kad se sinkronizira kasnije.
 
 **Pregled učinka** stoji na tri mjesta:
 
@@ -263,7 +330,7 @@ nego što se čini. Tko je što, vidi se tamo gdje se i mijenja: **Korisnici i u
 | **Svoj turnir: ekipe, ždrijeb, raspored, prijave, rezultati, preglednost** | ✅ *(svi turniri)* | ✅ | ✅ | ✅ |
 | Tuđi turnir: bilo kakva izmjena | ✅ | – | – | – |
 | Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – | – |
-| Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
+| Unos rezultata, početak i kraj utakmice | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
 | Tijek utakmice (golovi i asistencije) | ✅ | – | – | – |
 | Check-in | ✅ | ✅ | ✅ | – |
 | Prihvaćanje prijava ekipa, format natjecanja | ✅ *(svi)* | – | – | – |
