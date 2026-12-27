@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, get, post, type MatchEvents as MatchEventsData, type Player } from '../api';
 import { Empty, ErrorBox, Loading, Modal, StatusBadge } from './ui';
 import { Icon } from './Icon';
-import { sideName, useLoad } from '../util';
+import { fmtTime, fromLocalInput, sideName, useLoad } from '../util';
 
 type Tab = 'tijek' | 'statistika';
 
@@ -51,6 +51,8 @@ export default function MatchEvents({ matchId, onClose, onChanged }: {
           </div>
           <StatusBadge status={d.match.status} />
         </div>
+
+        <MatchClock data={d} busy={busy} onAction={(fn) => run(async () => { await fn(); return get<MatchEventsData>(`/matches/${matchId}/events`); })} />
 
         {!d.score.matches && (
           <div className="alert error">
@@ -129,6 +131,86 @@ export default function MatchEvents({ matchId, onClose, onChanged }: {
         )}
       </div>
     </Modal>
+  );
+}
+
+const minutesBetween = (a: string, b: string) => Math.max(0, Math.round((+new Date(b) - +new Date(a)) / 60_000));
+
+/**
+ * Početak i kraj utakmice. Kraj se ne zna unaprijed (nadoknada), pa ga voditelj ili sudac
+ * zabilježi gumbom – tada se i zauzeće terena svede na stvarno trajanje.
+ */
+function MatchClock({ data, busy, onAction }: {
+  data: MatchEventsData; busy: boolean; onAction: (fn: () => Promise<unknown>) => void;
+}) {
+  const m = data.match;
+  const known = !!m.home_team_id && !!m.away_team_id;
+  // Konačni rezultat: upisani, a ako ga nema, onaj iz zabilježenih golova.
+  const current = data.score.recorded ?? data.score.fromEvents;
+  const [kickoff, setKickoff] = useState('');
+  const [score, setScore] = useState({ home: String(current.home), away: String(current.away) });
+  const [editScore, setEditScore] = useState(false);
+
+  if (m.status === 'finished') {
+    if (!m.kickoff_at || !m.finished_at) return null;
+    return (
+      <div className="small muted">
+        <Icon name="calendar" size={14} /> Odigrano {fmtTime(m.kickoff_at)} – {fmtTime(m.finished_at)} ({minutesBetween(m.kickoff_at, m.finished_at)} min)
+      </div>
+    );
+  }
+  if (!data.canScore) {
+    return m.kickoff_at ? <div className="small muted"><Icon name="calendar" size={14} /> Počela u {fmtTime(m.kickoff_at)}</div> : null;
+  }
+  if (!known) return null;
+
+  if (m.status === 'scheduled' || !m.kickoff_at) {
+    return (
+      <div className="card flat stack" style={{ padding: '.75rem' }}>
+        <div className="form-grid">
+          <label>Početak utakmice
+            <input type="datetime-local" value={kickoff} onChange={(e) => setKickoff(e.target.value)} />
+          </label>
+          <button className="primary" disabled={busy}
+            onClick={() => onAction(() => post(`/matches/${m.id}/start`, kickoff ? { at: fromLocalInput(kickoff) } : {}))}>
+            {kickoff ? 'Upiši početak' : 'Utakmica počinje sada'}
+          </button>
+        </div>
+        <p className="small muted">
+          Prazno polje = početak je sada. Kraj se ne upisuje unaprijed: kad sudac odsvira kraj (s nadoknadom), stisni
+          „Završi utakmicu". {m.match_minutes ? `Do tada je teren zauzet ${m.match_minutes} min od zakazanog početka.` : ''}
+        </p>
+        {m.status === 'live' && (
+          <button disabled={busy} onClick={() => finish()}>Završi utakmicu bez upisanog početka</button>
+        )}
+      </div>
+    );
+  }
+
+  function finish() {
+    const body = editScore ? { homeScore: Number(score.home), awayScore: Number(score.away) } : {};
+    const shown = editScore ? `${score.home} : ${score.away}` : `${current.home} : ${current.away}`;
+    if (!confirm(`Završiti utakmicu?\n${sideName(m, 'home')} ${shown} ${sideName(m, 'away')}\nKonačan rezultat ulazi u tablicu, a kraj je ovaj trenutak.`)) return;
+    onAction(() => post(`/matches/${m.id}/finish`, body));
+  }
+
+  return (
+    <div className="card flat stack" style={{ padding: '.75rem' }}>
+      <div className="row between">
+        <span><span className="badge danger">● uživo</span> <span className="small muted">počela u {fmtTime(m.kickoff_at)}</span></span>
+        <label className="check small"><input type="checkbox" checked={editScore} onChange={(e) => { setEditScore(e.target.checked); setScore({ home: String(current.home), away: String(current.away) }); }} /> Upiši konačni rezultat ručno</label>
+      </div>
+      {editScore && (
+        <div className="form-grid">
+          <label>{sideName(m, 'home')}<input type="number" min={0} max={999} value={score.home} onChange={(e) => setScore({ ...score, home: e.target.value })} /></label>
+          <label>{sideName(m, 'away')}<input type="number" min={0} max={999} value={score.away} onChange={(e) => setScore({ ...score, away: e.target.value })} /></label>
+        </div>
+      )}
+      <button className="primary" disabled={busy || (editScore && (score.home === '' || score.away === ''))} onClick={finish}>
+        Završi utakmicu ({editScore ? `${score.home} : ${score.away}` : `${current.home} : ${current.away}`})
+      </button>
+      <p className="small muted">Kraj utakmice je trenutak kad stisneš gumb – nadoknada se tako sama uračuna, a teren se oslobodi ili produži prema stvarnom trajanju.</p>
+    </div>
   );
 }
 

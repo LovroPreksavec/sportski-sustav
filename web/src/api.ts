@@ -98,6 +98,8 @@ export interface League {
   league_open?: number;
   /** Format ekipe: igrači u polju + vratar (10+1, 5+1, 5+0…). */
   outfield_players: number; has_goalkeeper: boolean;
+  /** Uobičajeno trajanje utakmice (min); teren se zauzme za toliko kad se upiše samo početak. */
+  match_minutes?: number;
   /** Kotizacija je opcionalna; fee_amount stiže iz baze kao numeric (string). */
   fee_enabled?: boolean; fee_amount?: number | string; fee_currency?: string; fee_note?: string | null;
   /**
@@ -126,6 +128,10 @@ export interface Match {
   home_team_id: string | null; home_name: string | null; away_team_id: string | null; away_name: string | null;
   venue_id: string | null; venue_name: string | null; referee_id: string | null; referee_name: string | null;
   starts_at: string | null; ends_at: string | null; status: 'scheduled' | 'live' | 'finished';
+  /** Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu". */
+  kickoff_at?: string | null; finished_at?: string | null;
+  /** Uobičajeno trajanje utakmice natjecanja: za toliko se zauzme teren kad se upiše samo početak. */
+  match_minutes?: number;
   home_score: number | null; away_score: number | null;
   home_pens?: number | null; away_pens?: number | null;
   /** Mjesto u natjecanju: ligaška faza, eliminacija ili utakmica za 3. mjesto. */
@@ -194,6 +200,8 @@ export interface MatchPlayerStat {
 export interface MatchSide { id: string | null; name: string | null; players: Player[] }
 export interface MatchEvents {
   match: Match; canEdit: boolean; trackAssists: boolean;
+  /** Početak, kraj i rezultat: voditelj natjecanja ili dodijeljeni sudac. */
+  canScore: boolean;
   events: MatchEvent[];
   teams: { home: MatchSide; away: MatchSide };
   stats: MatchPlayerStat[];

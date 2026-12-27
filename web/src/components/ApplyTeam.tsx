@@ -66,7 +66,7 @@ export default function ApplyTeam({ league, onClose, onDone }: { league: League;
   }
 
   return (
-    <Modal title={`Prijava ekipe – ${league.name}`} onClose={onClose}>
+    <Modal title={`Prijava ekipe – ${league.name}`} onClose={onClose} wide>
       <form className="stack" onSubmit={submit}>
         <p className="muted small">
           Format natjecanja je <strong>{fmt}</strong> ({league.outfield_players} u polju{league.has_goalkeeper ? ' + vratar' : ', bez vratara'}).
@@ -88,8 +88,10 @@ export default function ApplyTeam({ league, onClose, onDone }: { league: League;
         )}
         <div className="form-grid">
           <label>Kontakt telefon<input value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} placeholder="091…" /></label>
-          <label>Poruka organizatoru<input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="npr. kotizacija plaćena 3. 5." /></label>
         </div>
+        <label>Poruka organizatoru
+          <textarea value={note} maxLength={500} rows={2} onChange={(e) => setNote(e.target.value)} placeholder="npr. kotizacija plaćena 3. 5." />
+        </label>
 
         {league.fee_enabled && (
           <div className="card flat stack" style={{ padding: '.75rem' }}>
@@ -110,18 +112,18 @@ export default function ApplyTeam({ league, onClose, onDone }: { league: League;
             <strong className="small muted">Sastav ({filled.length} igrača, {starters} u prvoj postavi)</strong>
             <button type="button" className="sm" onClick={() => setRows([...rows, newRow()])}>+ Dodaj igrača</button>
           </div>
-          <div className="table-wrap"><table>
-            <thead><tr><th>Ime i prezime</th><th>Pozicija</th><th className="num">Br.</th><th>Postava</th><th></th></tr></thead>
+          <div className="table-wrap"><table className="roster-table">
+            <thead><tr><th className="col-name">Ime i prezime</th><th className="col-pos">Pozicija</th><th className="num col-nr">Br. dresa</th><th>Prva postava</th><th></th></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={i}>
-                  <td><input value={r.name} maxLength={80} aria-label={`Ime igrača ${i + 1}`}
+                  <td className="col-name"><input value={r.name} maxLength={80} aria-label={`Ime igrača ${i + 1}`} placeholder="Ime i prezime"
                     onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} /></td>
-                  <td><select value={r.position} aria-label={`Pozicija igrača ${i + 1}`}
+                  <td className="col-pos"><select value={r.position} aria-label={`Pozicija igrača ${i + 1}`}
                     onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, position: e.target.value as Position } : x))}>
                     {POSITIONS.map((p) => <option key={p} value={p}>{POSITION_LABEL[p]}</option>)}
                   </select></td>
-                  <td className="num"><input type="number" min={1} max={99} value={r.shirtNumber} style={{ width: 70 }} aria-label={`Broj igrača ${i + 1}`}
+                  <td className="num col-nr"><input type="number" min={1} max={99} value={r.shirtNumber} aria-label={`Broj igrača ${i + 1}`}
                     onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, shirtNumber: e.target.value } : x))} /></td>
                   <td><label className="check"><input type="checkbox" checked={r.starter} aria-label={`Prva postava – igrač ${i + 1}`}
                     onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, starter: e.target.checked } : x))} /></label></td>
