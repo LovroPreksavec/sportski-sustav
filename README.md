@@ -76,6 +76,31 @@ Otvaranje poveznice potvrđuje adresu i odmah prijavljuje korisnika na webu.
 
 Korisnici stvoreni prije ove značajke (i demo korisnici iz `seed`) smatraju se potvrđenima.
 
+### Zaštita od lažnih računa
+Masovno otvaranje računa koče četiri prepreke, redom kojim ih zahtjev prolazi:
+
+1. **Captcha u obrascu registracije** (web i mobitel): korisnik prepiše 5 znakova sa slike. Captcha je vlastita
+   (`backend/src/lib/captcha.ts`), bez vanjskog servisa – reCAPTCHA/Turnstile traže stalnu domenu, a testni tunel
+   je mijenja pri svakom pokretanju. Slika je SVG **bez ijednog `<text>` elementa**: svaki znak je nacrtan potezima,
+   točke su nasumično pomaknute, znakovi zakrenuti, kroz sliku idu linije iste debljine kao slova, a elementi su
+   ispremiješani, pa ni redoslijed u dokumentu ne odaje rješenje. Odgovor ostaje na poslužitelju, vrijedi 10 minuta i
+   provjerava se **jednom** – kriv pokušaj troši captchu, pa je nema smisla pogađati. Captcha se provjerava prva, pa
+   skripta bez nje ne saznaje ni postoji li email.
+2. **Najviše 10 novih računa po IP adresi na sat** (`REGISTER_LIMIT_PER_HOUR`). Broje se samo uspješne registracije,
+   pa krivo prepisana captcha ne troši kvotu; pogađanje ograničava limit od 60 captcha po IP-u u 15 minuta.
+3. **Bez adresa za jednokratnu upotrebu** (mailinator, yopmail, 10minutemail… – popis u `lib/disposable-email.ts`).
+4. **Potvrda emaila** – račun ništa ne može dok se adresa ne potvrdi.
+
+| Varijabla | Zadano | Opis |
+|---|---|---|
+| `CAPTCHA` | – | `off` isključuje captchu (samo za skripte nad lokalnom instancom, nikad javno) |
+| `REGISTER_LIMIT_PER_HOUR` | 10 | novih računa po IP-u u sat vremena |
+| `APPLICATION_LIMIT_PER_HOUR` | 10 | prijava ekipa po korisniku u sat vremena (sva natjecanja zajedno) |
+
+> Captche koje čekaju odgovor čuvaju se u memoriji procesa (najviše 10 000), pa restart poslužitelja poništi
+> otvorene obrasce – korisnik samo zatraži novu sliku. Ako se API ikad pokrene u više procesa, spremište treba
+> premjestiti u bazu.
+
 ## Brisanje računa
 Web → Postavke (ili Profil na mobitelu) → *Obriši račun*: upiše se lozinka, stiže mail s poveznicom `…/brisanje-racuna?token=…`
 (vrijedi 1 h), a brisanje se potvrđuje klikom na toj stranici. Zatim stiže mail „Račun je obrisan".
@@ -95,12 +120,14 @@ Provjereno (pregled koda + skripta `backend/security/attack.py` koja aktivno nap
 | **Krivotvoreni JWT** | Odbijeno – potpis se provjerava, `alg=none` i izmijenjeni payload ne prolaze (fiksiran `HS256`). |
 | **Ovlasti / IDOR** | Kapetan/sudac ne mogu radnje organizatora; tuđu rezervaciju ne mogu otkazati; obrisan račun i promjena uloge vrijede odmah (provjera u bazi). |
 | **DoS – tijelo zahtjeva** | Ograničeno na 200 kB (`413`). |
+| **Masovni lažni računi** | Captcha na registraciji, 10 računa/h po IP-u, bez jednokratnih adresa, obavezna potvrda emaila. |
+| **Spam prijava na turnir** | Jedna aktivna prijava po korisniku po natjecanju (najviše 3 pokušaja), 10 prijava/h po korisniku. |
 
 Popravljeno u sklopu pregleda:
 - **API se veže na `127.0.0.1`** u produkciji (`HOST`), pa nije izravno izložen na internetu – promet ide samo kroz Cloudflare tunel (HTTPS + zaštita od DDoS-a). Prije je port 4100 bio dostupan na javnom IP-u preko običnog HTTP-a.
 - Preveliko tijelo vraća `413` (prije `500`); JWT fiksiran na `HS256`.
 
-Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika iza istog NAT-a (škola) dijeli kvotu, pa za javni pristup razmisli o rate limitu na razini Cloudflarea; registracija/prijava razlikuju postojeći od nepostojećeg emaila (otkrivanje postojanja računa) što je svjestan kompromis radi korisničkog iskustva.
+Preostale preporuke (nisu kritične): rate limit je po IP-u – više korisnika iza istog NAT-a (škola) dijeli kvotu, pa za javni pristup razmisli o rate limitu na razini Cloudflarea; registracija razlikuje postojeći od nepostojećeg emaila (otkrivanje postojanja računa) što je svjestan kompromis radi korisničkog iskustva – ali tek nakon riješene captche, pa se ne da skriptom provjeriti popis adresa.
 
 > `attack.py` je za testiranje nad **vlastitom** instancom: `python3 backend/security/attack.py` (traži pokrenut API na `localhost:4100` s demo podacima).
 
@@ -162,6 +189,14 @@ Ekipe se prijavljuju **same**, bez da ih organizator unosi ručno:
 
 Prijave se zatvaraju čim je generiran raspored (ili je natjecanje završeno), jer parovi tada više ne bi bili točni.
 Prijavu se dok čeka odluku može povući, a prilog zamijeniti.
+
+**Jedna prijava po korisniku.** Na isto natjecanje korisnik ima najviše jednu aktivnu prijavu (na čekanju ili
+prihvaćenu) – inače bi svaka nova prijava stvorila novu ekipu i zatrpala voditelja. Nakon povlačenja ili odbijanja
+smije pokušati ponovno, ali **najviše 3 puta ukupno** po natjecanju (krug „prijavi → povuci" se ne može vrtjeti
+unedogled); za više se javlja organizatoru. Provjera se radi uz zaključan redak korisnika, pa ni istodobni zahtjevi
+ne prolaze dvaput (testirano: 5 paralelnih → točno 1 uspije), i to prije stvaranja ekipe – odbijena prijava ne
+ostavlja ekipu za sobom. Uz to vrijedi limit od 10 prijava na sat po korisniku na sva natjecanja zajedno.
+Sučelje umjesto gumba *Prijavi ekipu* prikazuje stanje vlastite prijave.
 
 **Format ekipe** je postavka natjecanja: koliko je igrača u polju i igra li se s vratarom – `10+1` (nogomet),
 `5+1` (mali nogomet), `5+0` (bez vratara). Zapisuje se pri stvaranju lige, a mijenja u kartici *Ekipe*.
