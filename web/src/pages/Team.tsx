@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { del, get, patch, post, put, type Player, type Position, type TeamDetail } from '../api';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { Icon } from '../components/Icon';
-import Pitch, { type LineupChange } from '../components/Pitch';
+import Pitch, { type LineupUpdate } from '../components/Pitch';
 import { PITCH_LINES, POSITION_LABEL, teamFormat, useLoad } from '../util';
 
 // Redom kao na terenu i u brojanju: napad, vezni red, obrana, vratar.
@@ -28,13 +28,14 @@ export default function Team() {
     try { await fn(); team.reload(); } catch (e) { setError((e as Error).message); }
   };
 
-  /** Premještanje na terenu: odmah se vidi, a poslužitelj vrati novi sastav i preračunatu formaciju. */
-  async function move(player: Player, change: LineupChange) {
+  /** Premještanje na terenu (linija, klupa, mjesto u liniji): odmah se vidi, a poslužitelj vrati sastav i formaciju. */
+  async function move(updates: LineupUpdate[]) {
     setError('');
-    team.setData({ ...t, players: t.players.map((p) => (p.id === player.id ? { ...p, ...change } : p)) });
+    const byId = new Map(updates.map((u) => [u.id, u]));
+    team.setData({ ...t, players: t.players.map((p) => ({ ...p, ...byId.get(p.id) })) });
     try {
       const r = await put<{ players: Player[]; formation: TeamDetail['formation'] }>(
-        `/teams/${t.id}/lineup${t.league ? `?leagueId=${t.league.id}` : ''}`, { players: [{ id: player.id, ...change }] });
+        `/teams/${t.id}/lineup${t.league ? `?leagueId=${t.league.id}` : ''}`, { players: updates });
       team.setData((cur) => (cur ? { ...cur, players: r.players, formation: r.formation } : cur));
     } catch (e) { setError((e as Error).message); team.reload(); }
   }
@@ -88,11 +89,11 @@ export default function Team() {
               <div key={pos}><span className="muted small">{POSITION_LABEL[pos]}</span>
                 <strong>{pos === 'GK' ? f.goalkeepers : f.lines.find((l) => l.position === pos)?.count ?? 0}</strong></div>
             ))}
-            <div><span className="muted small">Klupa</span><strong>{t.players.length - starters}</strong></div>
+            <div className="bench-count"><span className="muted small">Klupa</span><strong>{t.players.length - starters}</strong></div>
           </div>
           <p className="small muted">Zapis formacije ide od obrane prema napadu, kako se formacije uobičajeno pišu (4-3-3 = 4 obrane, 3 vezna, 3 napadača).</p>
         </div>
-        <Pitch players={t.players} formation={f} editable={t.canManage} onMove={move} />
+        <Pitch players={t.players} formation={f} editable={t.canManage} onChange={move} />
       </div>
 
       <div className="card">

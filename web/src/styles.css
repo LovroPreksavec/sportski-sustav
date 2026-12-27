@@ -240,13 +240,19 @@ label.check input { width: auto; }
 .bench {
   border: 1px dashed var(--border); border-radius: 12px; padding: .6rem .75rem; background: var(--surface-2);
   outline: 2px dashed transparent; outline-offset: -2px; transition: background .12s, outline-color .12s;
+  position: relative;
 }
+/* Mjesto na koje će igrač pasti unutar linije ili klupe. */
+.drop-caret { position: absolute; width: 4px; border-radius: 2px; background: var(--accent); pointer-events: none; z-index: 2;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
 .bench-title { font-weight: 700; font-size: .85rem; margin-bottom: .4rem; }
 .bench-players { display: flex; flex-wrap: wrap; gap: .5rem; min-height: 2.6rem; align-items: center; }
 .formation-label { font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
-.line-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: .5rem; }
+.line-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
 .line-counts > div { display: grid; gap: .1rem; padding: .5rem .6rem; border-radius: 10px; background: var(--surface-2); }
 .line-counts strong { font-size: 1.3rem; }
+/* Četiri linije u jednom redu, a klupa ispod njih preko cijele širine (od napada do vratara). */
+.line-counts > .bench-count { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
 
 /* Tijek utakmice: golovi po minutama. */
 .timeline { list-style: none; display: grid; gap: .1rem; }
