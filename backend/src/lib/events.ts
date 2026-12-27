@@ -19,6 +19,8 @@ export interface MatchEvent {
   /** Ekipa kojoj gol ulazi u rezultat. */
   teamId: string;
   minute: number | null;
+  /** Sudačka nadoknada: 45+2 je minute 45, addedMinute 2. */
+  addedMinute: number | null;
   playerId: string | null;
   playerName: string | null;
   assistPlayerId: string | null;
@@ -91,6 +93,9 @@ export function playerStats(events: MatchEvent[], roster: RosterPlayer[], homeTe
     (b.goals + b.assists) - (a.goals + a.assists) || b.goals - a.goals || a.playerName.localeCompare(b.playerName, 'hr'));
 }
 
+/** Minuta gola kao na semaforu: 23', 45+2'. */
+export const fmtMinute = (minute: number, added?: number | null) => `${minute}${added ? `+${added}` : ''}'`;
+
 /** Kratki sažetak za popis utakmica: "Marko Marić 12', 34'" po ekipama (ikona + imena strijelaca). */
 export function scorerSummary(events: MatchEvent[], homeTeamId: string, awayTeamId: string): { home: string[]; away: string[] } {
   const lines = (teamId: string) => {
@@ -99,7 +104,7 @@ export function scorerSummary(events: MatchEvent[], homeTeamId: string, awayTeam
     for (const e of events.filter((x) => x.teamId === teamId)) {
       const name = (e.playerName ?? 'nepoznat strijelac') + (e.type === 'own_goal' ? ' (ag)' : '');
       if (!minutes.has(name)) { minutes.set(name, []); order.push(name); }
-      if (e.minute !== null) minutes.get(name)!.push(`${e.minute}'`);
+      if (e.minute !== null) minutes.get(name)!.push(fmtMinute(e.minute, e.addedMinute));
     }
     return order.map((n) => (minutes.get(n)!.length ? `${n} ${minutes.get(n)!.join(', ')}` : n));
   };

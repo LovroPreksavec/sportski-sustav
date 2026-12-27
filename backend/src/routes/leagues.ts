@@ -5,6 +5,7 @@ import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../lib/auth.js';
 import { leagueAccess, matchAccess, requireLeagueManager, VISIBLE_LEAGUES } from '../lib/access.js';
 import { autoSchedule, findConflicts, scheduleMatch } from '../lib/scheduling.js';
+import { promoteDueKickoffs } from '../lib/match-clock.js';
 import { matchDetails, notifyMatchScheduled } from '../lib/notify.js';
 import {
   advanceWinners, bracketView, defaultKnockoutTeams, defaultLeagueMatches,
@@ -137,7 +138,7 @@ series.get('/', wrap(async (_req, res) => {
 export const matchSelect = `
   SELECT m.id, m.league_id, m.round, m.home_team_id, h.name AS home_name, m.away_team_id, a.name AS away_name,
          m.venue_id, v.name AS venue_name, v.active AS venue_active, m.referee_id, r.name AS referee_name,
-         m.starts_at, m.ends_at, m.kickoff_at, m.finished_at, m.status, m.home_score, m.away_score, m.home_pens, m.away_pens,
+         m.starts_at, m.ends_at, m.kickoff_at, m.halftime_at, m.second_half_at, m.finished_at, m.status, m.home_score, m.away_score, m.home_pens, m.away_pens,
          m.phase, m.bracket_round, m.slot, m.label, m.home_seed, m.away_seed,
          m.home_source_id, m.away_source_id, m.home_source_role, m.away_source_role,
          l.name AS league_name, l.season, l.season_label, l.track_assists, l.format, l.visibility,
@@ -352,6 +353,7 @@ leagues.post('/:id/autoschedule', requireLeagueManager, wrap(async (req, res) =>
 }));
 
 leagues.get('/:id/matches', wrap(async (req, res) => {
+  await promoteDueKickoffs(pool);
   const { rows } = await pool.query(`${matchSelect} WHERE m.league_id = $1 ORDER BY m.round, m.starts_at NULLS LAST, h.name`, [req.params.id]);
   res.json(rows);
 }));
@@ -493,6 +495,7 @@ matches.use(requireAuth);
 matches.use('/:id', matchAccess);
 
 matches.get('/', wrap(async (req, res) => {
+  await promoteDueKickoffs(pool);
   const q = z.object({ mine: z.enum(['true', 'false']).optional(), upcoming: z.enum(['true', 'false']).optional() }).parse(req.query);
   const u = req.user!;
   const { rows } = await pool.query(

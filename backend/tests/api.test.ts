@@ -1162,7 +1162,7 @@ describe('početak i kraj utakmice (nadoknada)', () => {
   it('početak i kraj smiju voditelj i dodijeljeni sudac, drugi ne', async () => {
     const m = await scheduled(20);
     expect((await api('post', `/matches/${m.id}/start`, viewer).send({})).status).toBe(403);
-    expect((await api('post', `/matches/${m.id}/start`, org).send({ at: ago(-30).toISOString() })).body.code).toBe('KICKOFF_IN_FUTURE');
+    expect((await api('post', `/matches/${m.id}/halftime`, viewer).send({})).status).toBe(403);
     await api('put', `/matches/${m.id}/referee`, org).send({ refereeId: refId });
     const ev = (await api('get', `/matches/${m.id}/events`, ref)).body;
     expect(ev.canEdit).toBe(false);
@@ -1172,6 +1172,67 @@ describe('početak i kraj utakmice (nadoknada)', () => {
     expect(listed.can_score).toBe(true);
     expect((await api('post', `/matches/${m.id}/start`, ref).send({})).status).toBe(200);
     expect((await api('post', `/matches/${m.id}/finish`, ref).send({})).body.match.status).toBe('finished');
+  });
+
+  it('početak se smije najaviti unaprijed; utakmica sama krene kad dođe vrijeme', async () => {
+    const m = await scheduled(-600);         // za 10 sati, termin 90 min
+    const at = ago(-615);                    // kasni 15 min
+    const st = await api('post', `/matches/${m.id}/start`, org).send({ at: at.toISOString() });
+    expect(st.status).toBe(200);
+    expect(st.body).toMatchObject({ status: 'scheduled', home_score: null, away_score: null });
+    expect(+new Date(st.body.kickoff_at)).toBe(+at);
+    // Najavljeni početak vide svi, i u popisu utakmica.
+    const shown = (await api('get', `/matches/${m.id}/events`, viewer)).body.match;
+    expect(+new Date(shown.kickoff_at)).toBe(+at);
+    expect(shown.status).toBe('scheduled');
+
+    expect((await api('post', `/matches/${m.id}/start`, org).send({ at: ago(-700).toISOString() })).body.code).toBe('KICKOFF_AFTER_SLOT');
+    expect((await api('post', `/matches/${m.id}/start`, org).send({ at: ago(-60 * 24 * 31).toISOString() })).body.code).toBe('KICKOFF_TOO_FAR');
+    expect((await api('post', `/matches/${m.id}/halftime`, org).send({})).body.code).toBe('MATCH_NOT_STARTED');
+
+    // Došlo je vrijeme: utakmica je "uživo" čim je netko otvori (ili je periodička provjera pokrene).
+    await pool.query(`UPDATE matches SET kickoff_at = now() - interval '1 minute' WHERE id = $1`, [m.id]);
+    const live = (await api('get', `/matches/${m.id}/events`, viewer)).body.match;
+    expect(live).toMatchObject({ status: 'live', home_score: 0, away_score: 0 });
+  });
+
+  it('slučajno stisnut početak može se pomaknuti unaprijed dok se ništa nije dogodilo', async () => {
+    const m = await scheduled(10);
+    expect((await api('post', `/matches/${m.id}/start`, org).send({})).body.status).toBe('live');
+    const back = await api('post', `/matches/${m.id}/start`, org).send({ at: ago(-10).toISOString() });
+    expect(back.body).toMatchObject({ status: 'scheduled', home_score: null });
+
+    await api('post', `/matches/${m.id}/start`, org).send({});
+    const d = (await api('get', `/matches/${m.id}/events`, org)).body;
+    await api('post', `/matches/${m.id}/events`, org).send({ teamId: d.teams.home.id, minute: 1 });
+    expect((await api('post', `/matches/${m.id}/start`, org).send({ at: ago(-10).toISOString() })).body.code).toBe('MATCH_UNDERWAY');
+  });
+
+  it('poluvrijeme i gol u sudačkoj nadoknadi (45+2)', async () => {
+    const m = await scheduled(60);
+    await api('post', `/matches/${m.id}/start`, org).send({ at: ago(58).toISOString() });
+    expect((await api('post', `/matches/${m.id}/second-half`, org).send({})).body.code).toBe('NO_HALFTIME');
+    expect((await api('post', `/matches/${m.id}/halftime`, org).send({ at: ago(-10).toISOString() })).body.code).toBe('HALF_IN_FUTURE');
+
+    const ht = await api('post', `/matches/${m.id}/halftime`, org).send({ at: ago(10).toISOString() });   // 45+3
+    expect(ht.status).toBe(200);
+    expect(near(ht.body.halftime_at, ago(10))).toBe(true);
+    expect((await api('post', `/matches/${m.id}/start`, org).send({ at: ago(5).toISOString() })).body.code).toBe('KICKOFF_AFTER_HALFTIME');
+    const sh = await api('post', `/matches/${m.id}/second-half`, org).send({});
+    expect(near(sh.body.second_half_at, new Date())).toBe(true);
+    expect((await api('post', `/matches/${m.id}/halftime`, org).send({})).body.code).toBe('SECOND_HALF_STARTED');
+
+    const d = (await api('get', `/matches/${m.id}/events`, org)).body;
+    await api('post', `/matches/${m.id}/events`, org).send({ teamId: d.teams.home.id, minute: 46 });
+    const r = await api('post', `/matches/${m.id}/events`, org).send({ teamId: d.teams.away.id, minute: 45, addedMinute: 2 });
+    expect(r.status).toBe(201);
+    // 45+2 je odigrana prije 46. minute.
+    expect(r.body.events.map((e: { minute: number; addedMinute: number | null }) => [e.minute, e.addedMinute])).toEqual([[45, 2], [46, null]]);
+    expect((await api('post', `/matches/${m.id}/events`, org).send({ teamId: d.teams.home.id, addedMinute: 2 })).status).toBe(400);
+    expect((await api('post', `/matches/${m.id}/events`, org).send({ teamId: d.teams.home.id, minute: 90, addedMinute: 31 })).status).toBe(400);
+
+    expect((await api('post', `/matches/${m.id}/finish`, org).send({})).body.match).toMatchObject({ status: 'finished', home_score: 1, away_score: 1 });
+    expect((await api('post', `/matches/${m.id}/halftime`, org).send({})).body.code).toBe('MATCH_FINISHED');
   });
 
   it('sudački unos konačnog rezultata s mobitela (i offline) bilježi kraj u trenutku unosa', async () => {

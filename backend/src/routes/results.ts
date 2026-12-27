@@ -7,7 +7,7 @@ import { requireAuth, type AuthUser } from '../lib/auth.js';
 import { randomUUID } from 'node:crypto';
 import { notifyFreedSlot, pushToUsers } from '../lib/notify.js';
 import { advanceWinners, maybeSeedKnockout } from '../lib/tournament.js';
-import { recordFinish, recordKickoff, type FreedSlot } from '../lib/match-clock.js';
+import { recordFinish, recordHalf, recordKickoff, type FreedSlot, type Half } from '../lib/match-clock.js';
 import { scoreFromEvents } from '../lib/events.js';
 
 export const results = Router();
@@ -110,11 +110,13 @@ results.post('/matches/:id/result', ...resultEntry, wrap(async (req, res) => {
   afterResult(op.matchId, r);
 }));
 
-const MATCH_STATE = `SELECT id, status, home_score, away_score, starts_at, ends_at, kickoff_at, finished_at FROM matches WHERE id = $1`;
+const MATCH_STATE = `SELECT id, status, home_score, away_score, starts_at, ends_at, kickoff_at, halftime_at, second_half_at, finished_at
+                       FROM matches WHERE id = $1`;
 
 /**
  * Početak utakmice: utakmica ide "uživo" (0 : 0) i pamti se stvarni početak.
- * Vrijeme se smije upisati ručno, ako se gumb nije stisnuo na vrijeme.
+ * Vrijeme se smije upisati ručno – unatrag, ako se gumb nije stisnuo na vrijeme, ili unaprijed
+ * kao najavljeni početak (utakmica tada čeka zakazana i sama krene u to vrijeme).
  */
 results.post('/matches/:id/start', ...resultEntry, wrap(async (req, res) => {
   const { at } = z.object({ at: z.string().datetime().optional() }).parse(req.body ?? {});
@@ -125,6 +127,19 @@ results.post('/matches/:id/start', ...resultEntry, wrap(async (req, res) => {
   });
   res.json((await pool.query(MATCH_STATE, [matchId])).rows[0]);
 }));
+
+/** Kraj prvog poluvremena i početak drugog: sada ili upisano vrijeme. */
+for (const [path, half] of [['halftime', 'halftime'], ['second-half', 'second_half']] as [string, Half][]) {
+  results.post(`/matches/:id/${path}`, ...resultEntry, wrap(async (req, res) => {
+    const { at } = z.object({ at: z.string().datetime().optional() }).parse(req.body ?? {});
+    const matchId = z.string().uuid().parse(req.params.id);
+    await tx(async (c) => {
+      await assertCanScore(c, req.user!, matchId);
+      await recordHalf(c, matchId, half, at ? new Date(at) : new Date());
+    });
+    res.json((await pool.query(MATCH_STATE, [matchId])).rows[0]);
+  }));
+}
 
 /**
  * Završetak utakmice: konačni rezultat ulazi u tablicu, a kraj (s nadoknadom) je trenutak kad je
