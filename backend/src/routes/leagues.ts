@@ -6,6 +6,7 @@ import { requireAuth, requireRole } from '../lib/auth.js';
 import { leagueAccess, matchAccess, requireLeagueManager, VISIBLE_LEAGUES } from '../lib/access.js';
 import { autoSchedule, findConflicts, scheduleMatch } from '../lib/scheduling.js';
 import { matchDetails, notifyMatchScheduled } from '../lib/notify.js';
+import { MAX_APPLICATIONS_PER_LEAGUE } from './applications.js';
 import {
   advanceWinners, bracketView, defaultKnockoutTeams, defaultLeagueMatches,
   generateFixtures, leagueStandings, seedKnockout,
@@ -217,7 +218,13 @@ leagues.get('/:id', wrap(async (req, res) => {
     `SELECT l.id, l.name, l.season, l.season_label, l.status FROM leagues l
       WHERE l.series_id = $3 AND ${VISIBLE_LEAGUES} ORDER BY l.season DESC`,
     [u.id, u.role === 'organizer', l.series_id])).rows : [];
-  res.json(leagueView({ ...l, team_count: t.rows.length, teams: t.rows, editions }, canManage));
+  // Vlastite prijave na ovo natjecanje: sučelje ne nudi novu dok jedna čeka odluku ili je prihvaćena.
+  const mine = (await pool.query(
+    `SELECT a.id, a.status, t.name AS team_name FROM team_applications a JOIN teams t ON t.id = a.team_id
+      WHERE a.league_id = $1 AND a.applicant_id = $2 ORDER BY a.created_at DESC`, [l.id, u.id])).rows;
+  const my_application = mine.find((a) => a.status === 'pending' || a.status === 'approved') ?? null;
+  const can_apply = !my_application && mine.length < MAX_APPLICATIONS_PER_LEAGUE;
+  res.json(leagueView({ ...l, team_count: t.rows.length, teams: t.rows, editions, my_application, can_apply }, canManage));
 }));
 
 // Pravila bodovanja se mogu mijenjati i naknadno – tablica se uvijek računa iz odigranih utakmica.

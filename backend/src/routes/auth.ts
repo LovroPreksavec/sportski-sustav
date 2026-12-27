@@ -8,6 +8,9 @@ import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, signToken, requireRole, type Role } from '../lib/auth.js';
 import { accountDeletedMail, deleteRequestMail, publicBaseUrl, queueMail, verificationMail } from '../lib/mail.js';
 import { notifyFreedSlot } from '../lib/notify.js';
+import { createCaptcha, verifyCaptcha } from '../lib/captcha.js';
+import { isDisposableEmail } from '../lib/disposable-email.js';
+import { config } from '../config.js';
 import type { PoolClient } from 'pg';
 
 export const auth = Router();
@@ -31,12 +34,45 @@ async function sendVerification(user: { id: string; email: string; name: string 
   queueMail(verificationMail(user.email, user.name, link));
 }
 
-auth.post('/register', limiter, wrap(async (req, res) => {
+// --- Zaštita od masovnog otvaranja lažnih računa ---
+// 1) captcha (bot mora pročitati sliku), 2) najviše REGISTER_LIMIT_PER_HOUR novih računa po IP-u,
+// 3) bez jednokratnih email adresa, 4) račun se ne može koristiti dok se email ne potvrdi.
+const tooMany = (error: string) => ({ error, code: 'RATE_LIMITED' });
+const captchaLimiter = rateLimit({
+  windowMs: 15 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false,
+  message: tooMany('Previše zahtjeva za captchu. Pokušaj ponovno za nekoliko minuta.'),
+});
+// Broje se samo uspješne registracije (krivo prepisana captcha ne troši kvotu);
+// pogađanje captche ograničava captchaLimiter jer svaki pokušaj traži novu sliku.
+const registerLimiter = rateLimit({
+  windowMs: 60 * 60_000, limit: config.registerLimitPerHour, standardHeaders: true, legacyHeaders: false,
+  skipFailedRequests: true,
+  message: tooMany('S ove mreže je otvoreno previše računa. Pokušaj ponovno za sat vremena.'),
+});
+
+/** Nova captcha za obrazac registracije: SVG slika + id koji se šalje uz odgovor. */
+auth.get('/captcha', captchaLimiter, (_req, res) => {
+  res.set('Cache-Control', 'no-store').json(createCaptcha());
+});
+
+auth.post('/register', registerLimiter, wrap(async (req, res) => {
   const b = z.object({
     email: z.string().email().transform((s) => s.toLowerCase()),
     name: z.string().min(2).max(80),
     password: z.string().min(8).max(100),
+    captchaId: z.string().max(100).optional(),
+    captchaAnswer: z.string().max(20).optional(),
   }).parse(req.body);
+  // Captcha se provjerava prva: bez nje se ne saznaje ni postoji li email.
+  if (config.captchaEnabled) {
+    if (!b.captchaId || !b.captchaAnswer) throw new HttpError(400, 'Prepiši znakove sa slike.', 'CAPTCHA_REQUIRED');
+    if (!verifyCaptcha(b.captchaId, b.captchaAnswer)) {
+      throw new HttpError(400, 'Znakovi sa slike nisu točni. Pokušaj s novom slikom.', 'CAPTCHA_INVALID');
+    }
+  }
+  if (isDisposableEmail(b.email)) {
+    throw new HttpError(400, 'Adrese za jednokratnu upotrebu nisu dopuštene. Upiši svoju stalnu email adresu.', 'DISPOSABLE_EMAIL');
+  }
   const hash = await bcrypt.hash(b.password, 10);
 
   const user = await tx(async (c) => {

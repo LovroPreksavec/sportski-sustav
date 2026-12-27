@@ -1,4 +1,5 @@
 import { Router, raw } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { pool, tx } from '../db.js';
@@ -6,6 +7,7 @@ import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, type AuthUser } from '../lib/auth.js';
 import { leagueAccessFor } from '../lib/access.js';
 import { applicationDecisionMail, applicationReceivedMail, queueMail } from '../lib/mail.js';
+import { config } from '../config.js';
 
 export const applications = Router();
 applications.use(requireAuth);
@@ -16,6 +18,19 @@ const DOC_TYPES: Record<string, string> = {
   'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic',
 };
 const MAX_ROSTER = 30;
+/**
+ * Koliko puta jedan korisnik smije poslati prijavu na isto natjecanje (uključujući povučene i odbijene).
+ * Aktivna (na čekanju ili prihvaćena) smije biti samo jedna; ponovni pokušaj nakon odbijanja je dopušten,
+ * ali ne beskonačno – inače bi se krug "prijavi → povuci" mogao vrtjeti i zatrpati voditelja mailovima.
+ */
+export const MAX_APPLICATIONS_PER_LEAGUE = 3;
+
+/** Prijave jednog korisnika na sva natjecanja zajedno (svaka nova prijava može stvoriti i novu ekipu). */
+const applyLimiter = rateLimit({
+  windowMs: 60 * 60_000, limit: config.applicationLimitPerHour, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => req.user!.id,
+  message: { error: 'Poslao si previše prijava u kratkom vremenu. Pokušaj ponovno za sat vremena.', code: 'RATE_LIMITED' },
+});
 
 const rosterItem = z.object({
   name: z.string().min(2).max(80),
@@ -96,7 +111,7 @@ async function resolveTeam(c: PoolClient, user: AuthUser, teamId: string | null 
 }
 
 /** Prijava ekipe na natjecanje. Prijavitelj odmah postaje kapetan te ekipe. */
-applications.post('/', wrap(async (req, res) => {
+applications.post('/', applyLimiter, wrap(async (req, res) => {
   const b = z.object({
     leagueId: z.string().uuid(),
     teamId: z.string().uuid().nullish(),
@@ -116,6 +131,23 @@ applications.post('/', wrap(async (req, res) => {
     if (l.status === 'finished') throw new HttpError(409, 'Natjecanje je završeno, prijave više nisu moguće.');
     if ((await c.query('SELECT 1 FROM matches WHERE league_id = $1 LIMIT 1', [b.leagueId])).rowCount) {
       throw new HttpError(409, 'Raspored je već generiran, prijave su zatvorene.', 'APPLICATIONS_CLOSED');
+    }
+
+    // Jedna prijava po korisniku. Zaključan redak korisnika serijalizira njegove istodobne prijave,
+    // pa ni dva paralelna zahtjeva ne mogu proći oba. Provjera ide prije stvaranja ekipe i sastava.
+    await c.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE', [user.id]);
+    const mine = (await c.query(
+      `SELECT a.status, t.name AS team_name FROM team_applications a JOIN teams t ON t.id = a.team_id
+        WHERE a.league_id = $1 AND a.applicant_id = $2 ORDER BY a.created_at DESC`, [b.leagueId, user.id])).rows;
+    const active = mine.find((a) => a.status === 'pending' || a.status === 'approved');
+    if (active) {
+      throw new HttpError(409, active.status === 'approved'
+        ? `Tvoja ekipa "${active.team_name}" je već u ovom natjecanju. Na isto natjecanje se šalje samo jedna prijava.`
+        : `Već imaš prijavu na ovo natjecanje (ekipa "${active.team_name}") koja čeka odluku. Na isto natjecanje se šalje samo jedna prijava.`,
+      'ALREADY_APPLIED');
+    }
+    if (mine.length >= MAX_APPLICATIONS_PER_LEAGUE) {
+      throw new HttpError(409, `Na ovo natjecanje si već poslao ${mine.length} prijave. Za novi pokušaj se javi organizatoru.`, 'APPLICATION_LIMIT');
     }
 
     const team = await resolveTeam(c, user, b.teamId, b.teamName);

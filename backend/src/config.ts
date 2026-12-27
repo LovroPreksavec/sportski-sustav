@@ -27,5 +27,11 @@ export const config = {
   remindersEnabled: (process.env.REMINDERS ?? '').toLowerCase() !== 'off',
   reminderHours: Number(process.env.REMINDER_HOURS ?? 24),
   reminderIntervalMin: Number(process.env.REMINDER_INTERVAL_MIN ?? 15),
+  /** Captcha pri registraciji. CAPTCHA=off je isključuje (npr. za skripte nad lokalnom instancom). */
+  captchaEnabled: (process.env.CAPTCHA ?? '').toLowerCase() !== 'off',
+  /** Najviše novih računa po IP adresi u sat vremena (škola iza jednog NAT-a dijeli kvotu). */
+  registerLimitPerHour: Number(process.env.REGISTER_LIMIT_PER_HOUR ?? 10),
+  /** Najviše prijava ekipa koje jedan korisnik pošalje u sat vremena (na sva natjecanja zajedno). */
+  applicationLimitPerHour: Number(process.env.APPLICATION_LIMIT_PER_HOUR ?? 10),
   isProd,
 };
