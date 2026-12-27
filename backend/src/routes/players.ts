@@ -20,8 +20,9 @@ const playerBody = z.object({
   starter: z.boolean().default(true),
 });
 
+/** Redom kojim se i broji: napad, vezni red, obrana, vratar – prva postava prije klupe. */
 const SELECT_PLAYERS = `SELECT id, team_id, name, position, shirt_number, starter FROM players WHERE team_id = $1
-  ORDER BY starter DESC, array_position(ARRAY['GK','DEF','MID','FWD']::player_position[], position), shirt_number NULLS LAST, name`;
+  ORDER BY starter DESC, array_position(ARRAY['FWD','MID','DEF','GK']::player_position[], position), shirt_number NULLS LAST, name`;
 
 /** Sastav mijenja kapetan ekipe ili organizator. */
 async function assertManager(c: PoolClient | typeof pool, teamId: string, user: AuthUser) {

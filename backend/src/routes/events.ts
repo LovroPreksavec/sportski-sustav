@@ -37,7 +37,7 @@ const EVENT_SELECT = `
 const ROSTER_SELECT = `
   SELECT id, team_id, name, shirt_number, position, starter FROM players
    WHERE team_id = ANY($1::uuid[])
-   ORDER BY array_position(ARRAY['GK','DEF','MID','FWD']::player_position[], position), shirt_number NULLS LAST, name`;
+   ORDER BY array_position(ARRAY['FWD','MID','DEF','GK']::player_position[], position), shirt_number NULLS LAST, name`;
 
 const shapeEvent = (r: Record<string, any>): MatchEvent => ({
   id: r.id, type: r.type, teamId: r.team_id, minute: r.minute, note: r.note,
