@@ -16,6 +16,8 @@ import Users from './pages/Users';
 import Settings from './pages/Settings';
 import VerifyEmail from './pages/VerifyEmail';
 import DeleteAccount from './pages/DeleteAccount';
+import Games from './pages/Games';
+import Game from './pages/Game';
 
 export default function App() {
   const { user, loading } = useAuth();
@@ -32,6 +34,8 @@ export default function App() {
         <Route path="termini" element={<Bookings />} />
         <Route path="lige" element={<Leagues />} />
         <Route path="lige/:id" element={<LeagueDetail />} />
+        <Route path="igre" element={<Games />} />
+        <Route path="igre/:id" element={<Game />} />
         <Route path="oprema" element={<Equipment />} />
         <Route path="postavke" element={<Settings />} />
         <Route path="ekipe" element={<Teams />} />
