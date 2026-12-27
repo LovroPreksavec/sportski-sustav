@@ -32,6 +32,8 @@ const PATHS = {
   bracket: <><path d="M3 5h4a2 2 0 0 1 2 2v10a2 2 0 0 0 2 2h2" /><path d="M3 19h4" /><path d="M13 12h3M16 12h5" /><circle cx="19.5" cy="12" r="1.5" /></>,
   link: <><path d="M10 13a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7L11.2 6" /><path d="M14 11a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7L12.8 18" /></>,
   lock: <><rect x="4.5" y="10" width="15" height="10.5" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v3" /></>,
+  // Nova captcha.
+  refresh: <><path d="M20 11.5A8 8 0 1 1 17.7 6" /><path d="M20 3.5V9h-5.5" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

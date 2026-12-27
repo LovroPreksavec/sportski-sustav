@@ -187,6 +187,10 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .swatch i { flex: 1; }
 .auth { min-height: 100%; display: grid; place-items: center; padding: 1rem; }
 .auth .card { width: min(420px, 100%); display: grid; gap: 1rem; }
+.captcha { display: grid; gap: .5rem; }
+.captcha-img { display: flex; align-items: center; gap: .5rem; }
+/* Slika ima vlastitu svijetlu pozadinu, pa je čitljiva i u tamnoj temi. */
+.captcha-img img, .captcha-img > span { width: 200px; height: 70px; border-radius: 8px; display: grid; place-items: center; user-select: none; }
 .empty { text-align: center; padding: 2rem 1rem; color: var(--muted); }
 
 /* ===== Tjedni kalendar termina ===== */

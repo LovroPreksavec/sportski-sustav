@@ -95,6 +95,10 @@ export interface Booking { id: string; venueId: string; venueName: string; title
 export interface Venue { id: string; name: string; kind: string; active: boolean }
 export interface Equipment { id: string; name: string; category: string; status: 'ok' | 'damaged' | 'retired' }
 export interface Watch { id: string; venueName: string; start: string; end: string }
+/** Captcha za registraciju: slika (SVG) i id koji se vraća uz prepisane znakove. */
+export interface Captcha { id: string; svg: string; expiresInSec: number }
+export interface CaptchaAnswer { captchaId: string; captchaAnswer: string }
+
 export interface LeagueEdition { id: string; name: string; season: number; season_label: string | null; status: string }
 /** Način igranja turnira. */
 export type LeagueFormat = 'league' | 'knockout' | 'hybrid';
@@ -114,6 +118,10 @@ export interface League {
   editions?: LeagueEdition[];
   /** Turnir vodi onaj tko ga je napravio; globalni organizator vodi sve. */
   owner_id: string | null; owner_name?: string | null; can_manage?: boolean;
+  /** Vlastita prijava koja čeka odluku ili je prihvaćena (na isto natjecanje šalje se samo jedna). */
+  my_application?: { id: string; status: 'pending' | 'approved'; team_name: string } | null;
+  /** Smije li korisnik poslati prijavu (nema aktivne i nije potrošio sve pokušaje). */
+  can_apply?: boolean;
   share_token?: string;
   visibility: Visibility;
   format: LeagueFormat; third_place: boolean; league_matches: number | null; knockout_teams: number | null;

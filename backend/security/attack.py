@@ -154,6 +154,8 @@ print(f"  login (postoji, kriva lozinka) -> {st2}: {jget(b2).get('error','')[:45
 print(f"  login (ne postoji)             -> {st3}: {jget(b3).get('error','')[:45]}")
 if st1 == 409:
     print(f"  {WARN} Registracija otkriva da email već postoji (409).")
+elif st1 == 400 and jget(b1).get('code') == 'CAPTCHA_REQUIRED':
+    print(f"  {OK} Registracija traži captchu prije bilo kakve provjere – skripta ne saznaje postoji li email.")
 
 # ========================================================================
 print("\n[8] NEOGRANIČENO STVARANJE RESURSA (slot_watches)")

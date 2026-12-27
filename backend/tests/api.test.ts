@@ -6,6 +6,7 @@ import { pool } from '../src/db.js';
 import { outbox } from '../src/lib/mail.js';
 import { sendDueReminders } from '../src/lib/reminders.js';
 import { addDemoTeams } from '../src/lib/demo-teams.js';
+import { peekCaptchaAnswer } from '../src/lib/captcha.js';
 
 const app = createApp();
 const api = (m: 'get' | 'post' | 'put' | 'patch' | 'delete', url: string, token?: string) => {
@@ -23,9 +24,18 @@ const mailToken = (email: string) => {
   return m?.text.match(/potvrda-emaila\?token=([\w-]+)/)?.[1] ?? '';
 };
 
+/** Riješena captcha za obrazac registracije (test čita odgovor s poslužitelja). */
+async function solvedCaptcha() {
+  const c = await api('get', '/auth/captcha');
+  expect(c.status).toBe(200);
+  return { captchaId: c.body.id as string, captchaAnswer: peekCaptchaAnswer(c.body.id)! };
+}
+const registerReq = async (body: { email: string; name: string; password: string }) =>
+  api('post', '/auth/register').send({ ...body, ...(await solvedCaptcha()) });
+
 /** Registracija + potvrda emaila (poveznica iz maila) => prijavljeni korisnik. */
 async function register(email: string, name: string) {
-  const r = await api('post', '/auth/register').send({ email, name, password: 'lozinka123' });
+  const r = await registerReq({ email, name, password: 'lozinka123' });
   expect(r.status).toBe(201);
   expect(r.body.verificationRequired).toBe(true);
   expect(r.body.token).toBeUndefined();
@@ -60,7 +70,7 @@ afterAll(() => pool.end());
 
 describe('potvrda emaila', () => {
   it('bez potvrde nema prijave; poveznica iz maila potvrđuje i prijavljuje', async () => {
-    const r = await api('post', '/auth/register').send({ email: 'Novi@Test.hr', name: 'Novi Korisnik', password: 'lozinka123' });
+    const r = await registerReq({ email: 'Novi@Test.hr', name: 'Novi Korisnik', password: 'lozinka123' });
     expect(r.status).toBe(201);
     const login = await api('post', '/auth/login').send({ email: 'novi@test.hr', password: 'lozinka123' });
     expect(login.status).toBe(403);
@@ -82,11 +92,55 @@ describe('potvrda emaila', () => {
   });
 
   it('isti email ne može dvaput; resend za nepostojeći email ne otkriva ništa', async () => {
-    const r = await api('post', '/auth/register').send({ email: 'org@test.hr', name: 'Netko', password: 'lozinka123' });
+    const r = await registerReq({ email: 'org@test.hr', name: 'Netko', password: 'lozinka123' });
     expect(r.status).toBe(409);
     expect(r.body.code).toBe('EMAIL_TAKEN');
     expect((await api('post', '/auth/resend-verification').send({ email: 'nema@test.hr' })).status).toBe(204);
     expect((await api('post', '/auth/verify-email').send({ token: 'x'.repeat(43) })).status).toBe(400);
+  });
+});
+
+describe('zaštita od lažnih računa', () => {
+  const body = { email: 'bot@test.hr', name: 'Bot Botić', password: 'lozinka123' };
+
+  it('bez captche nema registracije, a kriv odgovor troši captchu', async () => {
+    const none = await api('post', '/auth/register').send(body);
+    expect(none.status).toBe(400);
+    expect(none.body.code).toBe('CAPTCHA_REQUIRED');
+
+    const c = await api('get', '/auth/captcha');
+    expect(c.headers['cache-control']).toContain('no-store');
+    const answer = peekCaptchaAnswer(c.body.id)!;
+    expect(answer).toMatch(/^[A-Z0-9]{5}$/);
+    const wrong = answer[0] === 'A' ? `C${answer.slice(1)}` : `A${answer.slice(1)}`;
+    const bad = await api('post', '/auth/register').send({ ...body, captchaId: c.body.id, captchaAnswer: wrong });
+    expect(bad.status).toBe(400);
+    expect(bad.body.code).toBe('CAPTCHA_INVALID');
+    // Ista captcha se ne može pokušati ponovno, ni s točnim odgovorom.
+    const replay = await api('post', '/auth/register').send({ ...body, captchaId: c.body.id, captchaAnswer: answer });
+    expect(replay.body.code).toBe('CAPTCHA_INVALID');
+    expect((await pool.query('SELECT 1 FROM users WHERE email = $1', [body.email])).rowCount).toBe(0);
+  });
+
+  it('captcha je slika bez teksta; odgovor ne ovisi o velikim slovima i razmacima', async () => {
+    const c = await api('get', '/auth/captcha');
+    const svg = c.body.svg as string;
+    expect(svg.startsWith('<svg')).toBe(true);
+    expect(svg).not.toMatch(/<text|<script|href=/i);
+    const answer = peekCaptchaAnswer(c.body.id)!;
+    for (const ch of answer) expect(svg).not.toContain(`>${ch}<`);
+
+    const sloppy = ` ${answer.slice(0, 2).toLowerCase()} ${answer.slice(2)} `;
+    const ok = await api('post', '/auth/register').send({ ...body, captchaId: c.body.id, captchaAnswer: sloppy });
+    expect(ok.status).toBe(201);
+  });
+
+  it('adrese za jednokratnu upotrebu nisu dopuštene', async () => {
+    for (const email of ['netko@mailinator.com', 'netko@abc.yopmail.com']) {
+      const r = await registerReq({ email, name: 'Lažni Račun', password: 'lozinka123' });
+      expect(r.status).toBe(400);
+      expect(r.body.code).toBe('DISPOSABLE_EMAIL');
+    }
   });
 });
 
@@ -315,7 +369,7 @@ describe('brisanje računa', () => {
     const bk = (await pool.query(`SELECT status FROM bookings WHERE id = $1`, [b.body.id])).rows[0];
     expect(bk.status).toBe('cancelled');
     // isti email se može ponovno registrirati
-    expect((await api('post', '/auth/register').send({ email: 'brisi@test.hr', name: 'Opet Ja', password: 'lozinka123' })).status).toBe(201);
+    expect((await registerReq({ email: 'brisi@test.hr', name: 'Opet Ja', password: 'lozinka123' })).status).toBe(201);
   });
 
   it('jedini organizator ne može obrisati račun', async () => {
@@ -1077,6 +1131,63 @@ describe('formati turnira, vlasništvo i preglednost', () => {
     const no = await api('post', `/applications/${r2.body.id}/approve`, userToken).send({});
     expect(no.status).toBe(403);
     expect(no.body.code).toBe('NOT_LEAGUE_MANAGER');
+  });
+});
+
+describe('jedna prijava po korisniku na natjecanje', () => {
+  let leagueId = '', token = '';
+
+  beforeAll(async () => {
+    leagueId = (await api('post', '/leagues', org).send({ name: 'Turnir bez spama' })).body.id;
+    token = (await register('spamer@test.hr', 'Stjepan Spamer')).token;
+  });
+
+  it('druga prijava s novom ekipom se odbija dok prva čeka ili je prihvaćena', async () => {
+    const first = await api('post', '/applications', token).send({ leagueId, teamName: 'Spam FC 1' });
+    expect(first.status).toBe(201);
+    const second = await api('post', '/applications', token).send({ leagueId, teamName: 'Spam FC 2' });
+    expect(second.status).toBe(409);
+    expect(second.body.code).toBe('ALREADY_APPLIED');
+    // Odbijena prijava nije ostavila ekipu za sobom.
+    expect((await pool.query('SELECT 1 FROM teams WHERE name = $1', ['Spam FC 2'])).rowCount).toBe(0);
+
+    const l = (await api('get', `/leagues/${leagueId}`, token)).body;
+    expect(l.my_application).toMatchObject({ id: first.body.id, status: 'pending', team_name: 'Spam FC 1' });
+    expect(l.can_apply).toBe(false);
+
+    expect((await api('post', `/applications/${first.body.id}/approve`, org).send({})).status).toBe(200);
+    const after = await api('post', '/applications', token).send({ leagueId, teamName: 'Spam FC 3' });
+    expect(after.body.code).toBe('ALREADY_APPLIED');
+    expect(after.body.error).toContain('već u ovom natjecanju');
+  });
+
+  it('nakon povlačenja ili odbijanja smije ponovno, ali ne beskonačno', async () => {
+    const other = (await api('post', '/leagues', org).send({ name: 'Turnir s ponovnim pokušajima' })).body.id;
+    const a1 = await api('post', '/applications', token).send({ leagueId: other, teamName: 'Pokušaj Jedan' });
+    expect((await api('delete', `/applications/${a1.body.id}`, token)).status).toBe(204);
+    const a2 = await api('post', '/applications', token).send({ leagueId: other, teamName: 'Pokušaj Dva' });
+    expect(a2.status).toBe(201);
+    expect((await api('post', `/applications/${a2.body.id}/reject`, org).send({ note: 'Nepotpun sastav.' })).status).toBe(200);
+    const a3 = await api('post', '/applications', token).send({ leagueId: other, teamName: 'Pokušaj Tri' });
+    expect(a3.status).toBe(201);
+    expect((await api('delete', `/applications/${a3.body.id}`, token)).status).toBe(204);
+
+    const l = (await api('get', `/leagues/${other}`, token)).body;
+    expect(l.my_application).toBeNull();
+    expect(l.can_apply).toBe(false);
+    const a4 = await api('post', '/applications', token).send({ leagueId: other, teamName: 'Pokušaj Četiri' });
+    expect(a4.status).toBe(409);
+    expect(a4.body.code).toBe('APPLICATION_LIMIT');
+  });
+
+  it('istodobne prijave istog korisnika: prolazi točno jedna', async () => {
+    const racer = (await register('istodobni@test.hr', 'Iva Istodobna')).token;
+    const lid = (await api('post', '/leagues', org).send({ name: 'Turnir za utrku' })).body.id;
+    const all = await Promise.all([1, 2, 3, 4, 5].map((i) =>
+      api('post', '/applications', racer).send({ leagueId: lid, teamName: `Utrka ${i}` })));
+    expect(all.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(all.filter((r) => r.status === 409)).toHaveLength(4);
+    expect((await pool.query(`SELECT 1 FROM teams WHERE name LIKE 'Utrka %'`)).rowCount).toBe(1);
   });
 });
 
