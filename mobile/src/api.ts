@@ -235,3 +235,7 @@ export interface TeamApplication {
   status: ApplicationStatus; decision_note: string | null; decided_at: string | null; created_at: string;
   player_count: number; document_id: string | null; document_name: string | null;
 }
+
+/** Obavijest iz zvonca; `link` je putanja web aplikacije (mobitel je prevodi u ekran). */
+export interface AppNotification { id: string; kind: string; title: string; body: string; link: string | null; createdAt: string; read: boolean }
+export interface Notifications { unread: number; items: AppNotification[] }
