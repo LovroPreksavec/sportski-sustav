@@ -562,6 +562,33 @@ describe('prijava ekipe na turnir', () => {
     expect((await api('post', `/teams/${teamId}/players`, org).send({ name: 'Dvojnik Dino', shirtNumber: 2 })).body.code).toBe('SHIRT_TAKEN');
   });
 
+  it('kapetan slaže raspored unutar linije – npr. veznog stavi u sredinu napada', async () => {
+    const team = (await api('get', `/teams/${teamId}`, applicant)).body;
+    const id = (name: string) => team.players.find((p: { name: string }) => p.name === name).id as string;
+    const line = (players: { position: string; starter: boolean; name: string }[], pos: string) =>
+      players.filter((p) => p.starter && p.position === pos).map((p) => p.name);
+    expect(line(team.players, 'FWD')).toEqual(['Napad Nikola', 'Napad Noa']);   // bez složenog redoslijeda: po broju
+
+    // Noa lijevo, Nikola desno.
+    let r = await api('put', `/teams/${teamId}/lineup`, applicant)
+      .send({ players: [{ id: id('Napad Noa'), order: 0 }, { id: id('Napad Nikola'), order: 1 }] });
+    expect(line(r.body.players, 'FWD')).toEqual(['Napad Noa', 'Napad Nikola']);
+
+    // Vezni Vedran povučen u napad, točno između njih.
+    r = await api('put', `/teams/${teamId}/lineup`, applicant).send({ players: [
+      { id: id('Napad Noa'), order: 0 }, { id: id('Vezni Vedran'), position: 'FWD', starter: true, order: 1 }, { id: id('Napad Nikola'), order: 2 },
+    ] });
+    expect(line(r.body.players, 'FWD')).toEqual(['Napad Noa', 'Vezni Vedran', 'Napad Nikola']);
+    expect(r.body.formation.label).toBe('2-0-3');
+    expect(r.body.players.find((p: { name: string }) => p.name === 'Vezni Vedran').order).toBe(1);
+
+    // Promjena linije bez zadanog mjesta: igrač ide na kraj nove linije (mjesto se briše).
+    r = await api('put', `/teams/${teamId}/lineup`, applicant).send({ players: [{ id: id('Vezni Vedran'), position: 'MID' }] });
+    expect(r.body.players.find((p: { name: string }) => p.name === 'Vezni Vedran').order).toBeNull();
+    expect(r.body.formation.label).toBe('2-1-2');
+    expect((await api('put', `/teams/${teamId}/lineup`, applicant).send({ players: [{ id: id('Napad Noa'), order: 100 }] })).status).toBe(400);
+  });
+
   it('prijava se odbija s obrazloženjem, a vlastita se može povući', async () => {
     const u = await register('odbijeni@test.hr', 'Ivo Odbijeni');
     const r = await api('post', '/applications', u.token).send({ leagueId, teamName: 'Nepozvani' });

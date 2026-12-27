@@ -20,9 +20,13 @@ const playerBody = z.object({
   starter: z.boolean().default(true),
 });
 
-/** Redom kojim se i broji: napad, vezni red, obrana, vratar – prva postava prije klupe. */
-const SELECT_PLAYERS = `SELECT id, team_id, name, position, shirt_number, starter FROM players WHERE team_id = $1
-  ORDER BY starter DESC, array_position(ARRAY['FWD','MID','DEF','GK']::player_position[], position), shirt_number NULLS LAST, name`;
+/**
+ * Redom kojim se i broji: napad, vezni red, obrana, vratar – prva postava prije klupe.
+ * Unutar linije redom kojim ih je kapetan složio (slijeva nadesno), pa nesloženi po broju na dresu.
+ */
+const SELECT_PLAYERS = `SELECT id, team_id, name, position, shirt_number, starter, line_order FROM players WHERE team_id = $1
+  ORDER BY starter DESC, array_position(ARRAY['FWD','MID','DEF','GK']::player_position[], position),
+           line_order NULLS LAST, shirt_number NULLS LAST, name`;
 
 /** Sastav mijenja kapetan ekipe ili organizator. */
 async function assertManager(c: PoolClient | typeof pool, teamId: string, user: AuthUser) {
@@ -49,8 +53,8 @@ async function formatFor(teamId: string, leagueId?: string) {
   };
 }
 
-const shape = (r: { id: string; name: string; position: Position; shirt_number: number | null; starter: boolean }) =>
-  ({ id: r.id, name: r.name, position: r.position, shirtNumber: r.shirt_number, starter: r.starter });
+const shape = (r: { id: string; name: string; position: Position; shirt_number: number | null; starter: boolean; line_order?: number | null }) =>
+  ({ id: r.id, name: r.name, position: r.position, shirtNumber: r.shirt_number, starter: r.starter, order: r.line_order ?? null });
 
 /** Prikaz ekipe: kapetan, igrači po pozicijama i formacija prema formatu natjecanja. */
 players.get('/:id', wrap(async (req, res) => {
@@ -85,7 +89,7 @@ players.post('/:id/players', wrap(async (req, res) => {
   try {
     const { rows } = await pool.query(
       `INSERT INTO players(team_id, name, position, shirt_number, starter) VALUES ($1,$2,$3,$4,$5)
-       RETURNING id, team_id, name, position, shirt_number, starter`,
+       RETURNING id, team_id, name, position, shirt_number, starter, line_order`,
       [teamId, b.name.trim(), b.position, b.shirtNumber ?? null, b.starter]);
     res.status(201).json(shape(rows[0]));
   } catch (e) {
@@ -103,7 +107,7 @@ players.patch('/:id/players/:playerId', wrap(async (req, res) => {
       `UPDATE players SET name = COALESCE($3, name), position = COALESCE($4, position),
               shirt_number = CASE WHEN $6 THEN $5 ELSE shirt_number END, starter = COALESCE($7, starter)
         WHERE id = $2 AND team_id = $1
-        RETURNING id, team_id, name, position, shirt_number, starter`,
+        RETURNING id, team_id, name, position, shirt_number, starter, line_order`,
       [teamId, req.params.playerId, b.name?.trim() ?? null, b.position ?? null,
        b.shirtNumber ?? null, 'shirtNumber' in b, b.starter ?? null]);
     if (!rows[0]) throw new HttpError(404, 'Igrač ne postoji u toj ekipi.');
@@ -120,11 +124,15 @@ players.delete('/:id/players/:playerId', wrap(async (req, res) => {
   res.status(204).end();
 }));
 
-/** Slaganje formacije odjednom: pozicija i prva postava za više igrača. */
+/**
+ * Slaganje formacije odjednom: pozicija, prva postava i mjesto unutar linije za više igrača.
+ * Igrač koji promijeni liniju (ili ode na klupu) bez zadanog mjesta ide na kraj nove linije.
+ */
 players.put('/:id/lineup', wrap(async (req, res) => {
   const b = z.object({
     players: z.array(z.object({
       id: z.string().uuid(), position: position.optional(), starter: z.boolean().optional(),
+      order: z.number().int().min(0).max(99).optional(),
     })).max(MAX_ROSTER),
   }).parse(req.body);
   const teamId = String(req.params.id);
@@ -132,8 +140,12 @@ players.put('/:id/lineup', wrap(async (req, res) => {
     await assertManager(c, teamId, req.user!);
     for (const p of b.players) {
       const { rowCount } = await c.query(
-        `UPDATE players SET position = COALESCE($3, position), starter = COALESCE($4, starter)
-          WHERE id = $2 AND team_id = $1`, [teamId, p.id, p.position ?? null, p.starter ?? null]);
+        `UPDATE players SET position = COALESCE($3, position), starter = COALESCE($4, starter),
+                line_order = CASE
+                  WHEN $5::int IS NOT NULL THEN $5
+                  WHEN COALESCE($3, position) <> position OR COALESCE($4, starter) <> starter THEN NULL
+                  ELSE line_order END
+          WHERE id = $2 AND team_id = $1`, [teamId, p.id, p.position ?? null, p.starter ?? null, p.order ?? null]);
       if (!rowCount) throw new HttpError(404, 'Igrač ne postoji u toj ekipi.');
     }
   });
