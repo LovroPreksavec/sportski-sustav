@@ -115,7 +115,7 @@ export default function TeamScreen({ route, navigation }: any) {
               </View>
             ))}
           </View>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, backgroundColor: p.surface2 }}>
+          <View style={{ alignItems: 'center', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, backgroundColor: p.surface2 }}>
             <Muted style={{ fontSize: 11 }}>Klupa</Muted>
             <T bold>{team.players.length - starters.length}</T>
           </View>

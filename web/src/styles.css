@@ -251,8 +251,8 @@ label.check input { width: auto; }
 .line-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
 .line-counts > div { display: grid; gap: .1rem; padding: .5rem .6rem; border-radius: 10px; background: var(--surface-2); }
 .line-counts strong { font-size: 1.3rem; }
-/* Četiri linije u jednom redu, a klupa ispod njih preko cijele širine (od napada do vratara). */
-.line-counts > .bench-count { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+/* Četiri linije u jednom redu, a klupa ispod njih preko cijele širine (od napada do vratara), sadržaj u sredini. */
+.line-counts > .bench-count { grid-column: 1 / -1; justify-items: center; text-align: center; }
 
 /* Tijek utakmice: golovi po minutama. */
 .timeline { list-style: none; display: grid; gap: .1rem; }
