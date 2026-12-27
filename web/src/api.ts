@@ -275,3 +275,7 @@ export interface DamageReport {
   id: string; description: string; severity: 'minor' | 'major' | 'unusable'; status: 'open' | 'resolved';
   created_at: string; equipment_id: string; equipment_name: string; reporter_name: string;
 }
+
+/** Obavijest iz zvonca; `link` je putanja web aplikacije. */
+export interface Notification { id: string; kind: string; title: string; body: string; link: string | null; createdAt: string; read: boolean }
+export interface Notifications { unread: number; items: Notification[] }

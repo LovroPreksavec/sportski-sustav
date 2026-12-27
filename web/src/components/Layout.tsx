@@ -4,6 +4,7 @@ import { useAuth } from '../auth';
 import { useTheme, THEMES } from '../theme';
 import type { Role } from '../api';
 import { Brand, Icon, type IconName } from './Icon';
+import Bell from './Bell';
 
 const NAV: { to: string; label: string; ico: IconName; roles?: Role[] }[] = [
   { to: '/', label: 'Početna', ico: 'home' },
@@ -42,6 +43,7 @@ export default function Layout() {
         <Brand />
         <span className="muted grow hide-sm">{current?.label}</span>
         <span className="small muted hide-sm">{user?.name}</span>
+        <Bell />
       </div>
 
       <div className={`overlay ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />
