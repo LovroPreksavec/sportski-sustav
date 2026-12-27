@@ -47,7 +47,7 @@ const shapeEvent = (r: Record<string, any>): MatchEvent => ({
 });
 
 /** Cijelo stanje jedne utakmice: tijek, sastavi za izbornik, tablica učinka i rezultat. */
-async function matchPayload(matchId: string, canEdit: boolean) {
+async function matchPayload(matchId: string, canEdit: boolean, userId?: string) {
   const m = (await pool.query(`${matchSelect} WHERE m.id = $1`, [matchId])).rows[0];
   if (!m) throw new HttpError(404, 'Utakmica ne postoji.');
   const [evRows, rosterRows] = await Promise.all([
@@ -63,6 +63,8 @@ async function matchPayload(matchId: string, canEdit: boolean) {
   return {
     match: m,
     canEdit,
+    // Početak, kraj i rezultat smije upisati i dodijeljeni sudac, ne samo voditelj natjecanja.
+    canScore: canEdit || (!!userId && m.referee_id === userId),
     trackAssists: m.track_assists,
     events,
     teams: {
@@ -101,7 +103,7 @@ async function syncScore(c: PoolClient, matchId: string, force = false) {
 }
 
 matchEvents.get('/:id/events', wrap(async (req, res) => {
-  res.json(await matchPayload(String(req.params.id), !!req.league?.canManage));
+  res.json(await matchPayload(String(req.params.id), !!req.league?.canManage, req.user!.id));
 }));
 
 const eventBody = z.object({
