@@ -37,6 +37,8 @@ export const SEVERITY: Record<string, string> = { minor: 'Manje', major: 'Ozbilj
 
 /** Linije u koje se slažu igrači; iz njih se čita formacija (vratar nije njezin dio). */
 export const POSITION_LABEL: Record<string, string> = { GK: 'Vratar', DEF: 'Obrana', MID: 'Vezni red', FWD: 'Napad' };
+/** Linije odozgo prema dolje, kao na terenu: napad, vezni red, obrana, vratar. Istim se redom i broje. */
+export const PITCH_LINES = ['FWD', 'MID', 'DEF', 'GK'] as const;
 export const POSITION_SHORT: Record<string, string> = { GK: 'VR', DEF: 'OBR', MID: 'VEZ', FWD: 'NAP' };
 /**
  * Oznaka sezone: "2026/27" ako je upisana, inače godina.

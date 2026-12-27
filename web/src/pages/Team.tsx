@@ -1,12 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { del, get, patch, post, put, type Player, type Position, type TeamDetail } from '../api';
 import { Empty, ErrorBox, Loading } from '../components/ui';
 import { Icon } from '../components/Icon';
-import Pitch from '../components/Pitch';
-import { POSITION_LABEL, teamFormat, useLoad } from '../util';
+import Pitch, { type LineupChange } from '../components/Pitch';
+import { PITCH_LINES, POSITION_LABEL, teamFormat, useLoad } from '../util';
 
-const POSITIONS: Position[] = ['GK', 'DEF', 'MID', 'FWD'];
+// Redom kao na terenu i u brojanju: napad, vezni red, obrana, vratar.
+const POSITIONS: Position[] = ['FWD', 'MID', 'DEF', 'GK'];
 const emptyPlayer = { name: '', position: 'MID' as Position, shirtNumber: '', starter: true };
 
 /** Prikaz ekipe: formacija prema formatu natjecanja + popis igrača (kapetan ga i uređuje). */
@@ -26,6 +27,17 @@ export default function Team() {
     setError('');
     try { await fn(); team.reload(); } catch (e) { setError((e as Error).message); }
   };
+
+  /** Premještanje na terenu: odmah se vidi, a poslužitelj vrati novi sastav i preračunatu formaciju. */
+  async function move(player: Player, change: LineupChange) {
+    setError('');
+    team.setData({ ...t, players: t.players.map((p) => (p.id === player.id ? { ...p, ...change } : p)) });
+    try {
+      const r = await put<{ players: Player[]; formation: TeamDetail['formation'] }>(
+        `/teams/${t.id}/lineup${t.league ? `?leagueId=${t.league.id}` : ''}`, { players: [{ id: player.id, ...change }] });
+      team.setData((cur) => (cur ? { ...cur, players: r.players, formation: r.formation } : cur));
+    } catch (e) { setError((e as Error).message); team.reload(); }
+  }
 
   async function addPlayer(e: FormEvent) {
     e.preventDefault();
@@ -70,26 +82,29 @@ export default function Team() {
           {f.valid
             ? <div className="alert info"><Icon name="checkCircle" /> Prva postava odgovara formatu {f.format}.</div>
             : f.problems.map((pr, i) => <div key={i} className="alert error"><Icon name="alert" /> {pr}</div>)}
-          <div className="table-wrap"><table>
-            <tbody>
-              {f.lines.map((l) => (
-                <tr key={l.position}><td>{POSITION_LABEL[l.position]}</td><td className="num"><strong>{l.count}</strong></td></tr>
-              ))}
-              <tr><td>Vratar</td><td className="num"><strong>{f.goalkeepers}</strong></td></tr>
-            </tbody>
-          </table></div>
+          {/* Redom kao na terenu: napad, vezni red, obrana, vratar. */}
+          <div className="line-counts">
+            {PITCH_LINES.map((pos) => (
+              <div key={pos}><span className="muted small">{POSITION_LABEL[pos]}</span>
+                <strong>{pos === 'GK' ? f.goalkeepers : f.lines.find((l) => l.position === pos)?.count ?? 0}</strong></div>
+            ))}
+            <div><span className="muted small">Klupa</span><strong>{t.players.length - starters}</strong></div>
+          </div>
+          <p className="small muted">Zapis formacije ide od obrane prema napadu, kako se formacije uobičajeno pišu (4-3-3 = 4 obrane, 3 vezna, 3 napadača).</p>
         </div>
-        <Pitch players={t.players} formation={f} />
+        <Pitch players={t.players} formation={f} editable={t.canManage} onMove={move} />
       </div>
 
       <div className="card">
         <h2>Sastav</h2>
+        {t.canManage && <p className="small muted">Pozicija i prva postava mijenjaju se povlačenjem na terenu; ovdje se uređuju ime i broj na dresu.</p>}
         {!t.players.length ? <Empty>Sastav je prazan.</Empty> : (
           <div className="table-wrap"><table>
-            <thead><tr><th className="num">Br.</th><th>Igrač</th><th>Pozicija</th><th>Prva postava</th>{t.canManage && <th></th>}</tr></thead>
+            <thead><tr><th className="num">Br.</th><th>Igrač</th><th>Pozicija</th>{t.canManage && <th></th>}</tr></thead>
             <tbody>
               {t.players.map((p) => (
-                <PlayerRow key={p.id} teamId={t.id} player={p} canManage={t.canManage}
+                // Ključ uključuje podatke: nakon spremanja (ili odbijene izmjene) polja se vrate na stanje s poslužitelja.
+                <PlayerRow key={`${p.id}:${p.name}:${p.shirtNumber ?? ''}`} teamId={t.id} player={p} canManage={t.canManage}
                   onChange={(body) => run(() => patch(`/teams/${t.id}/players/${p.id}`, body))}
                   onRemove={() => { if (confirm(`Ukloniti igrača "${p.name}"?`)) void run(() => del(`/teams/${t.id}/players/${p.id}`)); }} />
               ))}
@@ -115,8 +130,7 @@ export default function Team() {
               <button className="primary">Dodaj igrača</button>
             </form>
             <p className="small muted">
-              Pozicija igrača određuje formaciju: broj igrača u obrani, veznom redu i napadu daje zapis poput 4-3-3.
-              Igrači izvan prve postave se ne broje. Ime igrača otvara njegovu statistiku (golovi i asistencije) kroz godine.
+              Igrači na klupi se ne broje u formaciju. Poveznica uz ime otvara statistiku igrača (golovi i asistencije) kroz godine.
             </p>
             <QuickLineup team={t} onSaved={team.reload} onError={setError} />
           </>
@@ -126,28 +140,44 @@ export default function Team() {
   );
 }
 
+/** Redak sastava: samo podaci igrača (ime, broj). Pozicija se mijenja povlačenjem na terenu. */
 function PlayerRow({ player, canManage, onChange, onRemove }: {
   teamId: string; player: Player; canManage: boolean;
   onChange: (body: Record<string, unknown>) => void; onRemove: () => void;
 }) {
+  const [name, setName] = useState(player.name);
+  const [nr, setNr] = useState(player.shirtNumber?.toString() ?? '');
+  const role = <span className="small">{POSITION_LABEL[player.position]} {player.starter ? '' : <span className="badge">klupa</span>}</span>;
+  if (!canManage) {
+    return (
+      <tr>
+        <td className="num">{player.shirtNumber ?? '—'}</td>
+        <td><Link to={`/igraci/${player.id}`} title="Statistika kroz godine"><strong>{player.name}</strong></Link></td>
+        <td>{role}</td>
+      </tr>
+    );
+  }
+  // Sprema se kad polje izgubi fokus (ili na Enter), i samo ako se nešto promijenilo.
+  const saveName = () => { const v = name.trim(); if (v.length >= 2 && v !== player.name) onChange({ name: v }); else setName(player.name); };
+  const saveNr = () => {
+    const v = nr === '' ? null : Number(nr);
+    if (v !== player.shirtNumber && (v === null || (Number.isInteger(v) && v >= 1 && v <= 99))) onChange({ shirtNumber: v });
+    else setNr(player.shirtNumber?.toString() ?? '');
+  };
+  const enter = (e: KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur();
   return (
     <tr>
-      <td className="num">{player.shirtNumber ?? '—'}</td>
-      <td><Link to={`/igraci/${player.id}`} title="Statistika kroz godine"><strong>{player.name}</strong></Link></td>
+      <td className="num"><input type="number" min={1} max={99} value={nr} style={{ width: 70 }} aria-label={`Broj na dresu – ${player.name}`}
+        onChange={(e) => setNr(e.target.value)} onBlur={saveNr} onKeyDown={enter} /></td>
       <td>
-        {canManage ? (
-          <select value={player.position} onChange={(e) => onChange({ position: e.target.value })} aria-label={`Pozicija – ${player.name}`}>
-            {POSITIONS.map((p) => <option key={p} value={p}>{POSITION_LABEL[p]}</option>)}
-          </select>
-        ) : POSITION_LABEL[player.position]}
+        <div className="row" style={{ gap: '.4rem', flexWrap: 'nowrap' }}>
+          <input value={name} minLength={2} maxLength={80} aria-label={`Ime – ${player.name}`}
+            onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={enter} />
+          <Link to={`/igraci/${player.id}`} title="Statistika kroz godine" aria-label={`Statistika – ${player.name}`}><Icon name="chart" size={16} /></Link>
+        </div>
       </td>
-      <td>
-        {canManage ? (
-          <label className="check"><input type="checkbox" checked={player.starter}
-            onChange={(e) => onChange({ starter: e.target.checked })} aria-label={`Prva postava – ${player.name}`} /><span className="small muted">u postavi</span></label>
-        ) : player.starter ? <span className="badge ok">Prva postava</span> : <span className="badge">Klupa</span>}
-      </td>
-      {canManage && <td><button className="danger sm" onClick={onRemove}>Ukloni</button></td>}
+      <td>{role}</td>
+      <td><button className="danger sm" onClick={onRemove}>Ukloni</button></td>
     </tr>
   );
 }

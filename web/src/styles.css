@@ -225,7 +225,28 @@ label.check input { width: auto; }
   background: var(--accent); color: var(--accent-contrast); font-weight: 800; font-size: .8rem;
 }
 .jersey .nm { font-size: .72rem; line-height: 1.15; overflow-wrap: anywhere; }
+/* Interaktivna postava: povlačenje igrača između linija i klupe. */
+.pitch-wrap { display: grid; gap: .6rem; align-content: start; }
+.pitch-line { border-radius: 10px; padding: .25rem 0 .25rem 2.4rem; transition: background .12s, outline-color .12s; outline: 2px dashed transparent; outline-offset: -2px; }
+.pitch-line .line-tag b { color: var(--text); }
+.jersey.drag { cursor: grab; touch-action: none; user-select: none; font: inherit; color: inherit; }
+.jersey.drag:active { cursor: grabbing; }
+.jersey.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
+.jersey.dragging { opacity: .35; }
+.drop-target { outline-color: color-mix(in srgb, var(--accent) 60%, transparent); cursor: pointer; }
+.drop-hover { background: color-mix(in srgb, var(--accent) 18%, transparent); outline-color: var(--accent); }
+.drag-ghost { position: fixed; z-index: 100; pointer-events: none; transform: translate(-50%, -60%) rotate(-4deg); }
+.drag-ghost .jersey { box-shadow: 0 10px 24px rgba(0, 0, 0, .25); }
+.bench {
+  border: 1px dashed var(--border); border-radius: 12px; padding: .6rem .75rem; background: var(--surface-2);
+  outline: 2px dashed transparent; outline-offset: -2px; transition: background .12s, outline-color .12s;
+}
+.bench-title { font-weight: 700; font-size: .85rem; margin-bottom: .4rem; }
+.bench-players { display: flex; flex-wrap: wrap; gap: .5rem; min-height: 2.6rem; align-items: center; }
 .formation-label { font-size: 2rem; font-weight: 800; letter-spacing: .02em; }
+.line-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: .5rem; }
+.line-counts > div { display: grid; gap: .1rem; padding: .5rem .6rem; border-radius: 10px; background: var(--surface-2); }
+.line-counts strong { font-size: 1.3rem; }
 
 /* Tijek utakmice: golovi po minutama. */
 .timeline { list-style: none; display: grid; gap: .1rem; }
