@@ -7,7 +7,7 @@ import {
 } from '../api';
 import { useTheme } from '../theme';
 import { LiveTag } from '../clock';
-import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, T, s } from '../ui';
+import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, Sheet, T, s } from '../ui';
 import { Icon } from '../icons';
 import { FORMAT_LABEL, fmtMoney, LEAGUE_STATUS, VISIBILITY_LABEL } from './LeaguesScreen';
 
@@ -171,7 +171,9 @@ export default function LeagueScreen({ route, navigation }: any) {
         )
       )}
 
-      {!!pens && <PenaltiesCard m={pens} onClose={() => setPens(null)} onSaved={() => { setPens(null); void load(); }} />}
+      <Sheet visible={!!pens} title="Jedanaesterci" subtitle={pens ? `${pens.homeName} – ${pens.awayName}` : undefined} onClose={() => setPens(null)}>
+        {!!pens && <PenaltiesForm m={pens} onClose={() => setPens(null)} onSaved={() => { setPens(null); void load(); }} />}
+      </Sheet>
 
       {tab === 'schedule' && (
         rounds.length === 0 ? <Empty>Raspored još nije objavljen.</Empty> : rounds.map((r) => (
@@ -290,7 +292,7 @@ function BracketCard({ m, manage, navigation, onPens }: {
 }
 
 /** Jedanaesterci: bez njih neriješena utakmica eliminacije nema pobjednika. */
-function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () => void; onSaved: () => void }) {
+function PenaltiesForm({ m, onClose, onSaved }: { m: BracketMatch; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ home: String(m.homePens ?? 0), away: String(m.awayPens ?? 0) });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -303,9 +305,8 @@ function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () =
     finally { setBusy(false); }
   }
   return (
-    <Card style={{ gap: 10 }}>
-      <T bold>Jedanaesterci</T>
-      <Muted>{m.homeName} – {m.awayName}. Pobjednik odmah prelazi u sljedeće kolo.</Muted>
+    <>
+      <Muted>Pobjednik odmah prelazi u sljedeće kolo.</Muted>
       <Field label={m.homeName ?? 'Domaćin'} value={f.home} keyboardType="number-pad" onChangeText={(home) => setF({ ...f, home })} />
       <Field label={m.awayName ?? 'Gost'} value={f.away} keyboardType="number-pad" onChangeText={(away) => setF({ ...f, away })} />
       {same && <Banner kind="warn" icon="trophy">Jedanaesterci ne mogu završiti neriješeno.</Banner>}
@@ -314,7 +315,7 @@ function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () =
         <Btn title="Spremi" onPress={save} busy={busy} disabled={same} style={{ flex: 1 }} />
         <Btn title="Odustani" kind="ghost" onPress={onClose} />
       </View>
-    </Card>
+    </>
   );
 }
 

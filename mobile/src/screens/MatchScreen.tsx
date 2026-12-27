@@ -3,7 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native
 import { useFocusEffect } from '@react-navigation/native';
 import { api, get, post, type MatchEvents, type Player } from '../api';
 import { useTheme } from '../theme';
-import { Banner, Btn, Card, Chip, Empty, Field, Muted, T, fmt, s } from '../ui';
+import { Banner, Btn, Card, Chip, Empty, Field, Muted, Sheet, T, fmt, s } from '../ui';
 import { Icon } from '../icons';
 import { LiveTag, fmtMinute, hhmm, isLive, liveMinute, minuteInput, parseMinute, useNow } from '../clock';
 
@@ -105,6 +105,9 @@ export default function MatchScreen({ route, navigation }: any) {
 
       {tab === 'flow' ? (
         <>
+          {/* Gumb je iznad popisa, da se do njega ne mora skrolati; obrazac se otvara u skočnom prozoru. */}
+          {d.canEdit && known && <Btn title="+ Zabilježi gol" onPress={() => setAdding(true)} />}
+          {d.canEdit && !known && <Muted>Ekipe se znaju tek kad prethodno kolo završi.</Muted>}
           {d.events.length === 0 && <Empty>Još nije zabilježen nijedan gol.</Empty>}
           {d.events.map((e) => (
             <Card key={e.id}>
@@ -119,11 +122,6 @@ export default function MatchScreen({ route, navigation }: any) {
               {d.canEdit && <Btn kind="ghost" title="Obriši zapis" onPress={() => removeEvent(e.id, e.playerName ?? 'gol')} />}
             </Card>
           ))}
-          {d.canEdit && !known && <Muted>Ekipe se znaju tek kad prethodno kolo završi.</Muted>}
-          {d.canEdit && known && (adding
-            ? <GoalForm data={d} busy={busy} onCancel={() => setAdding(false)}
-                onAdd={async (body) => { await run(() => post<MatchEvents>(`/matches/${matchId}/events`, body)); setAdding(false); }} />
-            : <Btn title="+ Zabilježi gol" onPress={() => setAdding(true)} />)}
           {!d.canEdit && <Muted>Tijek utakmice unosi organizator natjecanja.</Muted>}
         </>
       ) : (
@@ -149,6 +147,13 @@ export default function MatchScreen({ route, navigation }: any) {
           ))}
           {d.stats.length > 0 && <Muted>Autogol se ne broji kao postignuti pogodak. Dodirni igrača za statistiku kroz godine.</Muted>}
         </>
+      )}
+      {d.canEdit && known && (
+        <Sheet visible={adding} title="Zabilježi gol" onClose={() => setAdding(false)}
+          subtitle={`${d.teams.home.name} ${ev.home} : ${ev.away} ${d.teams.away.name}`}>
+          <GoalForm data={d} busy={busy} onCancel={() => setAdding(false)}
+            onAdd={async (body) => { if (await run(() => post<MatchEvents>(`/matches/${matchId}/events`, body))) setAdding(false); }} />
+        </Sheet>
       )}
     </ScrollView>
   );
@@ -286,8 +291,7 @@ function GoalForm({ data, busy, onAdd, onCancel }: {
   const pickTeam = (id: string) => { setTeamId(id); setPlayerId(''); setAssistId(''); };
 
   return (
-    <Card>
-      <T bold>Zabilježi gol</T>
+    <>
       <Muted>Gol za</Muted>
       <View style={s.wrap}>
         {[home, away].map((t) => (
@@ -328,6 +332,6 @@ function GoalForm({ data, busy, onAdd, onCancel }: {
         });
       }} />
       <Btn kind="ghost" title="Odustani" onPress={onCancel} />
-    </Card>
+    </>
   );
 }
