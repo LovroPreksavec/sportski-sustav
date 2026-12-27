@@ -128,30 +128,48 @@ export default function TeamScreen({ route, navigation }: any) {
       <Pitch players={team.players} formation={f} editable={team.canManage} onChange={move} onDragChange={setDragging} />
 
       <T bold>Sastav</T>
-      {team.canManage && <Muted>Pozicija i klupa mijenjaju se na terenu; ovdje se uređuju ime i broj na dresu.</Muted>}
+      {team.canManage && <Muted>Pozicija i klupa mijenjaju se na terenu; ovdje olovka uređuje ime i broj na dresu, a kanta uklanja igrača.</Muted>}
       {team.players.length === 0 && <Empty>Sastav je prazan.</Empty>}
-      {team.players.map((pl) => (
-        <Card key={pl.id}>
-          <Pressable onPress={() => navigation.navigate('Player', { playerId: pl.id })}
-            accessibilityRole="button" accessibilityLabel={`Statistika – ${pl.name}`}>
-            <View style={s.row}>
-              <View style={{ flex: 1 }}>
-                <T bold>{pl.shirtNumber ? `${pl.shirtNumber}. ` : ''}{pl.name}</T>
-                <Muted>{POSITION_LABEL[pl.position]} · {pl.starter ? 'prva postava' : 'klupa'}</Muted>
-              </View>
-              <Icon name="chart" size={18} color={p.muted} />
-            </View>
-          </Pressable>
-          {team.canManage && (editing === pl.id
-            ? <EditPlayer player={pl} busy={busy} onSave={(body) => saveData(pl, body)} onCancel={() => setEditing(null)} />
-            : (
-              <View style={s.row}>
-                <View style={{ flex: 1 }}><Btn kind="ghost" title="Uredi" onPress={() => setEditing(pl.id)} /></View>
-                <View style={{ flex: 1 }}><Btn kind="danger" title="Ukloni" onPress={() => removePlayer(pl)} /></View>
+      {/* Istim redom kao na terenu: napad, vezni red, obrana, vratar, pa klupa – jedna kartica po liniji. */}
+      {[...PITCH_LINES.map((pos) => ({ key: pos, title: POSITION_LABEL[pos], list: team.players.filter((x) => x.starter && x.position === pos) })),
+        { key: 'BENCH', title: 'Klupa', list: team.players.filter((x) => !x.starter) }]
+        .filter((g) => g.list.length > 0)
+        .map((g) => (
+          <Card key={g.key} style={{ gap: 0, paddingVertical: 6 }}>
+            <Muted style={{ fontWeight: '700', paddingVertical: 6 }}>{g.title.toUpperCase()} · {g.list.length}</Muted>
+            {g.list.map((pl, i) => (
+              <View key={pl.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: p.border, paddingVertical: 8 }}>
+                {team.canManage && editing === pl.id
+                  ? <EditPlayer player={pl} busy={busy} onSave={(body) => saveData(pl, body)} onCancel={() => setEditing(null)} />
+                  : (
+                    <View style={s.row}>
+                      <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: pl.shirtNumber === null ? p.surface2 : p.accentSoft }}>
+                        <T bold style={{ color: pl.shirtNumber === null ? p.muted : p.accent }}>{pl.shirtNumber ?? '–'}</T>
+                      </View>
+                      <Pressable style={{ flex: 1, paddingVertical: 4 }} onPress={() => navigation.navigate('Player', { playerId: pl.id })}
+                        accessibilityRole="button" accessibilityLabel={`Statistika – ${pl.name}`}>
+                        <T bold>{pl.name}</T>
+                        {!pl.starter && <Muted>{POSITION_LABEL[pl.position]}</Muted>}
+                      </Pressable>
+                      {team.canManage && (
+                        <>
+                          <Pressable onPress={() => setEditing(pl.id)} hitSlop={8} style={{ padding: 6 }}
+                            accessibilityRole="button" accessibilityLabel={`Uredi – ${pl.name}`}>
+                            <Icon name="edit" size={20} color={p.muted} />
+                          </Pressable>
+                          <Pressable onPress={() => removePlayer(pl)} hitSlop={8} style={{ padding: 6 }}
+                            accessibilityRole="button" accessibilityLabel={`Ukloni – ${pl.name}`}>
+                            <Icon name="trash" size={20} color={p.danger} />
+                          </Pressable>
+                        </>
+                      )}
+                    </View>
+                  )}
               </View>
             ))}
-        </Card>
-      ))}
+          </Card>
+        ))}
 
       {team.canManage && (adding ? (
         <Card>
