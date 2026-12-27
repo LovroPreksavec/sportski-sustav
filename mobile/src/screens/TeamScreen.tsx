@@ -5,7 +5,7 @@ import { del, get, patch, post, put, type Formation, type Player, type Position,
 import { useTheme } from '../theme';
 import { Banner, Btn, Card, Chip, Empty, Field, H1, Muted, T, s } from '../ui';
 import { Icon } from '../icons';
-import { Pitch, PITCH_LINES, POSITION_LABEL, type LineupChange } from '../pitch';
+import { Pitch, PITCH_LINES, POSITION_LABEL, type LineupUpdate } from '../pitch';
 
 /** Prikaz ekipe: formacija prema formatu natjecanja i sastav (kapetan ga i mijenja). */
 export default function TeamScreen({ route, navigation }: any) {
@@ -30,12 +30,13 @@ export default function TeamScreen({ route, navigation }: any) {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   useLayoutEffect(() => { if (team) navigation.setOptions({ title: team.name }); }, [navigation, team]);
 
-  /** Premještanje na terenu: odmah se vidi, a poslužitelj vrati sastav i preračunatu formaciju. */
-  async function move(player: Player, change: LineupChange) {
-    setTeam((t) => (t ? { ...t, players: t.players.map((x) => (x.id === player.id ? { ...x, ...change } : x)) } : t));
+  /** Premještanje na terenu (linija, klupa, mjesto u liniji): odmah se vidi, a poslužitelj vrati sastav i formaciju. */
+  async function move(updates: LineupUpdate[]) {
+    const byId = new Map(updates.map((u) => [u.id, u]));
+    setTeam((t) => (t ? { ...t, players: t.players.map((x) => ({ ...x, ...byId.get(x.id) })) } : t));
     try {
       const r = await put<{ players: Player[]; formation: Formation }>(
-        `/teams/${teamId}/lineup${team?.league ? `?leagueId=${team.league.id}` : ''}`, { players: [{ id: player.id, ...change }] });
+        `/teams/${teamId}/lineup${team?.league ? `?leagueId=${team.league.id}` : ''}`, { players: updates });
       setTeam((t) => (t ? { ...t, players: r.players, formation: r.formation } : t));
     } catch (e) { Alert.alert('Greška', (e as Error).message); await load(); }
   }
@@ -104,20 +105,27 @@ export default function TeamScreen({ route, navigation }: any) {
         <T bold style={{ fontSize: 40, letterSpacing: 1 }}>{f.label || '—'}</T>
         <Muted>Format {f.format} · u prvoj postavi {starters.length}</Muted>
         {/* Redom kao na terenu: napad, vezni red, obrana, vratar. */}
-        <View style={[s.wrap, { justifyContent: 'center', marginTop: 6 }]}>
-          {PITCH_LINES.map((pos) => (
-            <View key={pos} style={{ alignItems: 'center', minWidth: 60, paddingVertical: 4, paddingHorizontal: 6, borderRadius: 8, backgroundColor: p.surface2 }}>
-              <Muted style={{ fontSize: 11 }}>{POSITION_LABEL[pos]}</Muted>
-              <T bold>{pos === 'GK' ? f.goalkeepers : f.lines.find((l) => l.position === pos)?.count ?? 0}</T>
-            </View>
-          ))}
+        {/* Četiri linije u jednom redu, a klupa ispod njih preko cijele širine. */}
+        <View style={{ alignSelf: 'stretch', gap: 6, marginTop: 6 }}>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            {PITCH_LINES.map((pos) => (
+              <View key={pos} style={{ flex: 1, alignItems: 'center', paddingVertical: 4, paddingHorizontal: 4, borderRadius: 8, backgroundColor: p.surface2 }}>
+                <Muted style={{ fontSize: 11 }}>{POSITION_LABEL[pos]}</Muted>
+                <T bold>{pos === 'GK' ? f.goalkeepers : f.lines.find((l) => l.position === pos)?.count ?? 0}</T>
+              </View>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4, paddingHorizontal: 10, borderRadius: 8, backgroundColor: p.surface2 }}>
+            <Muted style={{ fontSize: 11 }}>Klupa</Muted>
+            <T bold>{team.players.length - starters.length}</T>
+          </View>
         </View>
       </Card>
       {f.valid
         ? <Banner kind="ok" icon="checkCircle">Prva postava odgovara formatu {f.format}.</Banner>
         : f.problems.map((pr, i) => <Banner key={i} kind="warn">{pr}</Banner>)}
 
-      <Pitch players={team.players} formation={f} editable={team.canManage} onMove={move} onDragChange={setDragging} />
+      <Pitch players={team.players} formation={f} editable={team.canManage} onChange={move} onDragChange={setDragging} />
 
       <T bold>Sastav</T>
       {team.canManage && <Muted>Pozicija i klupa mijenjaju se na terenu; ovdje se uređuju ime i broj na dresu.</Muted>}

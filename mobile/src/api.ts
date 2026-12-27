@@ -139,7 +139,11 @@ export interface Standing {
 
 // ---- Sastav ekipe i formacija ----
 export type Position = 'GK' | 'DEF' | 'MID' | 'FWD';
-export interface Player { id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean }
+export interface Player {
+  id: string; name: string; position: Position; shirtNumber: number | null; starter: boolean;
+  /** Mjesto unutar linije slijeva nadesno (ili na klupi); null = nije složeno, ide iza složenih. */
+  order?: number | null;
+}
 export interface Formation {
   label: string; lines: { position: Position; count: number }[];
   goalkeepers: number; outfield: number; format: string; valid: boolean; problems: string[];

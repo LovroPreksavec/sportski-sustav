@@ -10,14 +10,55 @@ export const POSITION_SHORT: Record<Position, string> = { GK: 'VR', DEF: 'OBR', 
 export const PITCH_LINES: Position[] = ['FWD', 'MID', 'DEF', 'GK'];
 
 type Zone = Position | 'BENCH';
-export type LineupChange = { position?: Position; starter: boolean };
+/** Izmjena jednog igrača: linija, prva postava i mjesto unutar linije (slijeva nadesno). */
+export type LineupUpdate = { id: string; position?: Position; starter?: boolean; order?: number };
 type Rect = { x: number; y: number; w: number; h: number };
+/** Mjesto umetanja u zoni i oznaka (u koordinatama prozora) gdje će igrač pasti. */
+type Slot = { zone: Zone; index: number; caret: Rect | null };
 /** Pomak (px) nakon kojeg dodir postaje povlačenje. */
 const DRAG_THRESHOLD = 8;
 
-function changeFor(p: Player, zone: Zone): LineupChange | null {
-  if (zone === 'BENCH') return p.starter ? { starter: false } : null;
-  return p.starter && p.position === zone ? null : { position: zone, starter: true };
+const zoneOf = (p: Player): Zone => (p.starter ? p.position : 'BENCH');
+
+/** Igrači zone redom kojim stoje: složeno mjesto prvo, nesloženi zadržavaju redoslijed s poslužitelja. */
+function inZone(players: Player[], zone: Zone, except?: string) {
+  return players
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => zoneOf(p) === zone && p.id !== except)
+    .sort((a, b) => (a.p.order ?? 1e6) - (b.p.order ?? 1e6) || a.i - b.i)
+    .map(({ p }) => p);
+}
+
+/**
+ * Izmjene kad se igrač spusti u zonu na zadano mjesto (bez mjesta: na kraj).
+ * Svi igrači te zone dobivaju novo mjesto, a premješteni i novu liniju. Null ako se ništa ne mijenja.
+ */
+function planMove(players: Player[], p: Player, zone: Zone, index?: number): LineupUpdate[] | null {
+  const others = inZone(players, zone, p.id);
+  const at = Math.max(0, Math.min(index ?? others.length, others.length));
+  const list = [...others.slice(0, at), p, ...others.slice(at)];
+  const moved = zoneOf(p) !== zone;
+  if (!moved && inZone(players, zone).map((x) => x.id).join() === list.map((x) => x.id).join()) return null;
+  const change = zone === 'BENCH' ? { starter: false } : { position: zone, starter: true };
+  return list.map((x, i) => ({ id: x.id, order: i, ...(x.id === p.id && moved ? change : {}) }));
+}
+
+/**
+ * Mjesto u zoni ispod prsta: red dresova najbliži po visini (linija se može prelomiti u više redova),
+ * pa u tom redu prvi dres čija je sredina desno od prsta. Indeks je u redoslijedu bez povučenog igrača.
+ */
+function slotIn(zone: Zone, rects: Rect[], x: number, y: number): Slot {
+  if (!rects.length) return { zone, index: 0, caret: null };
+  const dist = (r: Rect) => (y < r.y ? r.y - y : y > r.y + r.h ? y - r.y - r.h : 0);
+  const nearest = rects.reduce((a, r) => (dist(r) < dist(a) ? r : a));
+  const row = rects.map((_, i) => i).filter((i) => Math.abs(rects[i].y - nearest.y) < 4);
+  const before = row.find((i) => x < rects[i].x + rects[i].w / 2);
+  const last = row[row.length - 1];
+  const ref = rects[before ?? last];
+  return {
+    zone, index: before ?? last + 1,
+    caret: { x: before !== undefined ? ref.x - 5 : ref.x + ref.w + 1, y: ref.y, w: 4, h: ref.h },
+  };
 }
 
 const surname = (name: string) => name.trim().split(/\s+/).slice(-1)[0];
@@ -36,8 +77,9 @@ function JerseyBody({ p, selected, faded }: { p: Player; selected?: boolean; fad
 }
 
 /** Dres koji se može povući prstom; kratak dodir ga odabere. */
-function DraggableJersey({ p, selected, dragging, onTouch, onTap, onDragStart, onDragMove, onDrop }: {
+function DraggableJersey({ p, selected, dragging, viewRef, onTouch, onTap, onDragStart, onDragMove, onDrop }: {
   p: Player; selected: boolean; dragging: boolean; onTap: () => void;
+  viewRef: (v: ViewInstance | null) => void;
   /** Prst je na dresu (true) ili je pušten (false) – za gašenje pomicanja stranice. */
   onTouch: (down: boolean) => void;
   onDragStart: (g: PanResponderGestureState) => void;
@@ -66,9 +108,9 @@ function DraggableJersey({ p, selected, dragging, onTouch, onTap, onDragStart, o
     onPanResponderTerminate: () => { if (moved.current) cb.current.onDrop(null); moved.current = false; cb.current.onTouch(false); },
   })).current;
   return (
-    <View {...pan.panHandlers} accessible accessibilityRole="button"
+    <View ref={viewRef} collapsable={false} {...pan.panHandlers} accessible accessibilityRole="button"
       accessibilityLabel={`${p.name}, ${POSITION_LABEL[p.position]}${p.starter ? '' : ', klupa'}`}
-      accessibilityHint="Povuci na drugu liniju ili na klupu, ili dodirni pa odaberi liniju."
+      accessibilityHint="Povuci na drugo mjesto u liniji, na drugu liniju ili na klupu, ili dodirni pa odaberi liniju."
       accessibilityState={{ selected }}>
       <JerseyBody p={p} selected={selected} faded={dragging} />
     </View>
@@ -76,34 +118,41 @@ function DraggableJersey({ p, selected, dragging, onTouch, onTap, onDragStart, o
 }
 
 /**
- * Formacija na terenu s klupom ispod. Tko vodi ekipu premješta igrače povlačenjem prstom,
- * a može i dodirom: dodir na igrača ga odabere, dodir na liniju ili klupu ga premjesti.
+ * Formacija na terenu s klupom ispod. Tko vodi ekipu premješta igrače povlačenjem prstom: na drugo mjesto
+ * u istoj liniji (npr. desetku u sredinu veznog reda), na drugu liniju ili na klupu. Može i dodirom:
+ * dodir na igrača ga odabere, dodir na liniju ili klupu ga premjesti na njezin kraj.
  */
-export function Pitch({ players, formation, editable = false, onMove, onDragChange }: {
+export function Pitch({ players, formation, editable = false, onChange, onDragChange }: {
   players: Player[]; formation: Formation; editable?: boolean;
-  onMove?: (player: Player, change: LineupChange) => void;
+  onChange?: (updates: LineupUpdate[]) => void;
   /** Dok traje povlačenje roditelj gasi pomicanje stranice. */
   onDragChange?: (dragging: boolean) => void;
 }) {
   const { p: c } = useTheme();
   const [selected, setSelected] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [hover, setHover] = useState<Zone | null>(null);
+  const [slot, setSlot] = useState<Slot | null>(null);
+  const hover = slot?.zone ?? null;
   const wrapRef = useRef<ViewInstance>(null);
   const wrapPos = useRef({ x: 0, y: 0 });
   const zoneViews = useRef(new Map<Zone, ViewInstance>());
   const zoneRects = useRef(new Map<Zone, Rect>());
+  const jerseyViews = useRef(new Map<string, ViewInstance>());
+  const jerseyRects = useRef(new Map<string, Rect>());
   const ghost = useRef(new Animated.ValueXY()).current;
 
   const byId = (id: string | null) => players.find((x) => x.id === id);
-  const starters = players.filter((x) => x.starter);
-  const bench = players.filter((x) => !x.starter);
+  const bench = inZone(players, 'BENCH');
 
-  /** Položaji zona na ekranu se mjere na početku povlačenja (stranica se mogla pomaknuti). */
+  /** Položaji zona i dresova na ekranu se mjere na početku povlačenja (stranica se mogla pomaknuti). */
   function measure() {
     wrapRef.current?.measureInWindow((x, y) => { wrapPos.current = { x, y }; });
     for (const [zone, v] of zoneViews.current) {
       v.measureInWindow((x, y, w, h) => zoneRects.current.set(zone, { x, y, w, h }));
+    }
+    jerseyRects.current.clear();
+    for (const [id, v] of jerseyViews.current) {
+      v.measureInWindow((x, y, w, h) => jerseyRects.current.set(id, { x, y, w, h }));
     }
   }
   const zoneAt = (x: number, y: number): Zone | null => {
@@ -111,16 +160,25 @@ export function Pitch({ players, formation, editable = false, onMove, onDragChan
     return null;
   };
 
-  function moveTo(id: string | null, zone: Zone) {
+  /** Zona i mjesto ispod prsta, iz dresova te zone (bez povučenog). */
+  function slotAt(x: number, y: number, dragId: string): Slot | null {
+    const zone = zoneAt(x, y);
+    if (!zone) return null;
+    const rects = inZone(players, zone, dragId).map((pl) => jerseyRects.current.get(pl.id)).filter((r): r is Rect => !!r);
+    return slotIn(zone, rects, x, y);
+  }
+
+  function moveTo(id: string | null, zone: Zone, index?: number) {
     const pl = byId(id);
     setSelected(null);
-    if (!pl || !onMove) return;
-    const change = changeFor(pl, zone);
-    if (change) onMove(pl, change);
+    if (!pl || !onChange) return;
+    const updates = planMove(players, pl, zone, index);
+    if (updates) onChange(updates);
   }
 
   const zoneRef = (zone: Zone) => (v: ViewInstance | null) => { if (v) zoneViews.current.set(zone, v); else zoneViews.current.delete(zone); };
-  const target = (zone: Zone) => editable && !!selected && !!byId(selected) && !!changeFor(byId(selected)!, zone);
+  const jerseyRef = (id: string) => (v: ViewInstance | null) => { if (v) jerseyViews.current.set(id, v); else jerseyViews.current.delete(id); };
+  const target = (zone: Zone) => { const sel = byId(selected); return editable && !!sel && zoneOf(sel) !== zone; };
   const zoneStyle = (zone: Zone) => ({
     borderRadius: 10, borderWidth: 2, borderStyle: 'dashed' as const,
     borderColor: hover === zone ? c.accent : target(zone) ? c.accent + '88' : 'transparent',
@@ -128,7 +186,7 @@ export function Pitch({ players, formation, editable = false, onMove, onDragChan
   });
 
   const jersey = (pl: Player) => (editable ? (
-    <DraggableJersey key={pl.id} p={pl} selected={selected === pl.id} dragging={dragId === pl.id}
+    <DraggableJersey key={pl.id} p={pl} selected={selected === pl.id} dragging={dragId === pl.id} viewRef={jerseyRef(pl.id)}
       onTouch={(down) => onDragChange?.(down)}
       onTap={() => setSelected(selected === pl.id ? null : pl.id)}
       onDragStart={(g) => {
@@ -137,13 +195,14 @@ export function Pitch({ players, formation, editable = false, onMove, onDragChan
       }}
       onDragMove={(g) => {
         ghost.setValue({ x: g.moveX - wrapPos.current.x, y: g.moveY - wrapPos.current.y });
-        const z = zoneAt(g.moveX, g.moveY);
-        if (z !== hover) setHover(z);
+        const next = slotAt(g.moveX, g.moveY, pl.id);
+        // Novo stanje samo kad se mjesto promijeni, da se teren ne iscrtava pri svakom pomaku prsta.
+        if (next?.zone !== slot?.zone || next?.index !== slot?.index) setSlot(next);
       }}
       onDrop={(g) => {
-        const z = g ? zoneAt(g.moveX, g.moveY) : null;
-        setDragId(null); setHover(null);
-        if (z) moveTo(pl.id, z);
+        const s = g ? slotAt(g.moveX, g.moveY, pl.id) : null;
+        setDragId(null); setSlot(null);
+        if (s) moveTo(pl.id, s.zone, s.index);
       }} />
   ) : <JerseyBody key={pl.id} p={pl} />);
 
@@ -166,7 +225,7 @@ export function Pitch({ players, formation, editable = false, onMove, onDragChan
       <View accessibilityLabel={`Formacija ${formation.label || 'nije složena'}`}
         style={{ backgroundColor: c.accentSoft, borderColor: c.border, borderWidth: 1, borderRadius: 14, padding: 8, gap: 6 }}>
         {PITCH_LINES.map((pos) => {
-          const line = starters.filter((x) => x.position === pos);
+          const line = inZone(players, pos);
           return (
             zoneView(pos, { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 52, padding: 4 }, <>
               <Muted style={{ width: 34, fontWeight: '700' }}>{POSITION_SHORT[pos]}{line.length ? ` ${line.length}` : ''}</Muted>
@@ -187,8 +246,14 @@ export function Pitch({ players, formation, editable = false, onMove, onDragChan
         <Muted>
           {selected
             ? `Odabran je ${byId(selected)?.name} – dodirni liniju ili klupu (ponovni dodir na igrača poništava).`
-            : 'Povuci igrača na drugu liniju ili na klupu. Može i dodirom: igrač, pa linija.'}
+            : 'Povuci igrača na drugo mjesto u liniji (npr. desetku u sredinu veznog reda), na drugu liniju ili na klupu. Može i dodirom: igrač, pa linija.'}
         </Muted>
+      )}
+      {slot?.caret && (
+        <View pointerEvents="none" style={{
+          position: 'absolute', left: slot.caret.x - wrapPos.current.x, top: slot.caret.y - wrapPos.current.y,
+          width: slot.caret.w, height: slot.caret.h, borderRadius: 2, backgroundColor: c.accent, zIndex: 9,
+        }} />
       )}
       {dragged && (
         <Animated.View pointerEvents="none"
