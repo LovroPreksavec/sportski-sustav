@@ -77,9 +77,17 @@ export default function LeagueDetail() {
             </div>
           )}</div>
         <div className="row">
-          {!org && (applicationsOpen
-            ? <button className="primary" onClick={() => setApplying(true)}><Icon name="users" size={16} /> Prijavi ekipu</button>
-            : <span className="badge">Prijave su zatvorene</span>)}
+          {!org && (l.my_application
+            // Na isto natjecanje se šalje samo jedna prijava – umjesto gumba stoji njezino stanje.
+            ? <span className={`badge${l.my_application.status === 'approved' ? ' ok' : ''}`}>
+                <Icon name={l.my_application.status === 'approved' ? 'checkCircle' : 'calendar'} size={14} /> {l.my_application.team_name}:{' '}
+                {l.my_application.status === 'approved' ? 'prijava prihvaćena' : 'prijava čeka odluku'}
+              </span>
+            : !applicationsOpen
+              ? <span className="badge">Prijave su zatvorene</span>
+              : l.can_apply === false
+                ? <span className="badge" title="Za novi pokušaj se javi organizatoru.">Iskorišteni su svi pokušaji prijave</span>
+                : <button className="primary" onClick={() => setApplying(true)}><Icon name="users" size={16} /> Prijavi ekipu</button>)}
           {org && <button className="danger" onClick={remove}>Obriši turnir</button>}
         </div>
       </div>
