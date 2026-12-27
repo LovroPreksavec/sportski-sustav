@@ -23,6 +23,8 @@ const PATHS = {
   // Tijek utakmice: asistencija (dodavanje prema lopti) i tablica učinka.
   assist: <><Circle cx="17.5" cy="16.5" r="3.5" /><Path d="M4 6.5c0 6 4.4 9.3 9.8 10" /><Path d="M4 11.5v-5h5" /></>,
   chart: <><Path d="M4 4v16h16" /><Path d="M8 17v-5M12.5 17V8M17 17v-7" /></>,
+  // Nova captcha.
+  refresh: <><Path d="M20 11.5A8 8 0 1 1 17.7 6" /><Path d="M20 3.5V9h-5.5" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

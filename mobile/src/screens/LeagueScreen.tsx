@@ -101,9 +101,16 @@ export default function LeagueScreen({ route, navigation }: any) {
 
       {manage && <ManageCard league={league} onChange={load} />}
 
-      {!manage && (applicationsOpen
-        ? <Btn title="Prijavi ekipu na ovo natjecanje" onPress={() => navigation.navigate('Apply', { league })} />
-        : <Banner kind="info" icon="clock">Prijave su zatvorene – raspored je već određen.</Banner>)}
+      {!manage && (league.my_application
+        // Na isto natjecanje se šalje samo jedna prijava – umjesto gumba stoji njezino stanje.
+        ? (league.my_application.status === 'approved'
+          ? <Banner kind="ok" icon="checkCircle">Prijava ekipe {league.my_application.team_name} je prihvaćena.</Banner>
+          : <Banner kind="info" icon="clock">Prijava ekipe {league.my_application.team_name} čeka odluku organizatora.</Banner>)
+        : !applicationsOpen
+          ? <Banner kind="info" icon="clock">Prijave su zatvorene – raspored je već određen.</Banner>
+          : league.can_apply === false
+            ? <Banner kind="warn">Iskorišteni su svi pokušaji prijave na ovo natjecanje. Za novi se javi organizatoru.</Banner>
+            : <Btn title="Prijavi ekipu na ovo natjecanje" onPress={() => navigation.navigate('Apply', { league })} />)}
 
       <View style={s.wrap}>
         {league.format !== 'knockout' && <Chip label="Tablica" active={tab === 'table'} onPress={() => setTab('table')} />}

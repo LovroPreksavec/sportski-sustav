@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { get, loadToken, post, setToken, setUnauthorizedHandler, NetworkError, type User } from './api';
+import { get, loadToken, post, setToken, setUnauthorizedHandler, NetworkError, type CaptchaAnswer, type User } from './api';
 import { registerForPush } from './push';
 
 interface AuthState {
   user: User | null; loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   /** Registracija ne prijavljuje: prvo treba potvrditi email (poveznica iz maila). */
-  register: (email: string, name: string, password: string) => Promise<{ email: string }>;
+  register: (email: string, name: string, password: string, captcha: CaptchaAnswer) => Promise<{ email: string }>;
   /** Osvježi prijavljenog korisnika (npr. nakon promjene postavki). */
   setCurrentUser: (u: User) => void;
   logout: () => Promise<void>;
@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const r = await post<{ token: string; user: User }>('/auth/login', { email, password });
         await setToken(r.token); setUser(r.user);
       },
-      register: (email, name, password) => post('/auth/register', { email, name, password }),
+      register: (email, name, password, captcha) => post('/auth/register', { email, name, password, ...captcha }),
       setCurrentUser: setUser,
     }}>{children}</Ctx.Provider>
   );
