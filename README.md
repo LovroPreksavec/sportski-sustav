@@ -189,6 +189,25 @@ unosi se uz teren, u nekoliko dodira.
 - Strijelac i asistent moraju biti u sastavu svoje ekipe, a ime se **prepisuje u zapis**, pa povijest ostaje čitljiva
   i kad kapetan kasnije makne igrača iz sastava.
 
+### Početak i kraj utakmice (nadoknada)
+Kraj utakmice se ne zna unaprijed – sudac dosuđuje nadoknadu. Zato se pri zakazivanju (*Termin*) upisuje
+**samo početak**, a teren, ekipe i sudac se zauzmu za uobičajeno **trajanje utakmice** natjecanja (zadano 90 min,
+mijenja se u kartici *Ekipe* → Format ekipe).
+
+Na samoj utakmici (web → *Utakmice* → **Vodi utakmicu**, mobitel → utakmica):
+1. **Početak utakmice** – „počinje sada" ili upisano vrijeme ako se gumb nije stisnuo na vrijeme. Utakmica ide *uživo* (0 : 0).
+2. **Završi utakmicu** – konačni rezultat ulazi u tablicu, a **kraj je trenutak kad je gumb stisnut**, pa se nadoknada
+   sama uračuna. Rezultat je onaj iz zabilježenih golova (ili upisan ručno).
+
+Zauzeće termina se tada svede na stvarno trajanje: raniji kraj **oslobađa teren** (javlja se onima koji ga prate),
+a nadoknada ga **produži** ako je teren poslije slobodan; ako nije, ostaje zakazani termin, a stvarni kraj se ipak
+zabilježi. Rezultat upisan više od sat vremena nakon zakazanog kraja smatra se naknadnim unosom i ne razvlači termin.
+Početak i kraj smiju upisati voditelj natjecanja i **dodijeljeni sudac**.
+
+**Unos rezultata na mobitelu** (brojač golova, radi i bez mreže) otvara se s utakmice ili iz kartice *Utakmice* –
+nudi se voditelju natjecanja (i vlasniku turnira, ne samo globalnom organizatoru) i sucu te utakmice. Konačni
+rezultat poslan s mobitela bilježi kraj utakmice u trenutku unosa na uređaju, i kad se sinkronizira kasnije.
+
 **Pregled učinka** stoji na tri mjesta:
 
 | Gdje | Što pokazuje |
@@ -263,7 +282,7 @@ nego što se čini. Tko je što, vidi se tamo gdje se i mijenja: **Korisnici i u
 | **Svoj turnir: ekipe, ždrijeb, raspored, prijave, rezultati, preglednost** | ✅ *(svi turniri)* | ✅ | ✅ | ✅ |
 | Tuđi turnir: bilo kakva izmjena | ✅ | – | – | – |
 | Rezervacija terena | ✅ | ✅ (za svoju ekipu) | – | – |
-| Unos rezultata | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
+| Unos rezultata, početak i kraj utakmice | ✅ | – | ✅ (samo dodijeljene utakmice) | – |
 | Tijek utakmice (golovi i asistencije) | ✅ | – | – | – |
 | Check-in | ✅ | ✅ | ✅ | – |
 | Prihvaćanje prijava ekipa, format natjecanja | ✅ *(svi)* | – | – | – |
