@@ -78,6 +78,8 @@ export interface Match {
   referee_id: string | null;
   /** Stvarni početak i kraj (s nadoknadom) – bilježe ih gumbi „Početak" i „Završi utakmicu". */
   kickoff_at?: string | null; finished_at?: string | null;
+  /** Kraj prvog i početak drugog poluvremena – po njima se računa minuta (i nadoknada). */
+  halftime_at?: string | null; second_half_at?: string | null;
   /** Uobičajeno trajanje utakmice natjecanja (min). */
   match_minutes?: number;
   /** Smije li prijavljeni korisnik upisivati rezultat (voditelj natjecanja ili dodijeljeni sudac). */
@@ -163,6 +165,8 @@ export interface MatchEvent {
   id: string; type: MatchEventType;
   /** Ekipa kojoj gol ulazi u rezultat (kod autogola je to protivnik strijelca). */
   teamId: string; minute: number | null;
+  /** Sudačka nadoknada: 45+2 je minute 45, addedMinute 2. */
+  addedMinute?: number | null;
   playerId: string | null; playerName: string | null;
   assistPlayerId: string | null; assistName: string | null;
   note: string | null; createdAt: string;

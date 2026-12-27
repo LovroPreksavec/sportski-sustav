@@ -6,6 +6,7 @@ import { get, type Match } from '../api';
 import { useAuth } from '../auth';
 import { subscribePending, type ResultOp } from '../offline';
 import { useTheme } from '../theme';
+import { LiveTag } from '../clock';
 import { Banner, Btn, Card, Empty, fmt, Muted, T } from '../ui';
 import { Icon } from '../icons';
 
@@ -61,7 +62,7 @@ export default function MatchesScreen() {
           <Card>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
               <Muted>{m.league_name} · {m.round}. kolo</Muted>
-              {m.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
+              <LiveTag m={m} />
               {m.status === 'finished' && <T bold style={{ color: p.ok }}>Završeno</T>}
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

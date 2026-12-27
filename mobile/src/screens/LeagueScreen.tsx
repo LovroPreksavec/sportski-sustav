@@ -6,6 +6,7 @@ import {
   type BracketMatch, type BracketView, type League, type LeagueScorers, type Match, type Standing, type Team,
 } from '../api';
 import { useTheme } from '../theme';
+import { LiveTag } from '../clock';
 import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, T, s } from '../ui';
 import { Icon } from '../icons';
 import { FORMAT_LABEL, fmtMoney, LEAGUE_STATUS, VISIBILITY_LABEL } from './LeaguesScreen';
@@ -192,7 +193,7 @@ export default function LeagueScreen({ route, navigation }: any) {
                       </View>
                     )}
                     {m.home_pens != null && <Muted>Jedanaesterci: {m.home_pens} : {m.away_pens}</Muted>}
-                    {m.status === 'live' && <T bold style={{ color: p.danger }}>● UŽIVO</T>}
+                    <LiveTag m={m} />
                   </Card>
                 </Pressable>
               );
