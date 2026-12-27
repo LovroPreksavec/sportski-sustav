@@ -127,7 +127,13 @@ export interface League {
   format: LeagueFormat; third_place: boolean; league_matches: number | null; knockout_teams: number | null;
   /** Koliko utakmica ligaške faze još nije odigrano (stiže uz detalje). */
   league_open?: number;
+  /** Stranica turnira (stiže uz detalje): opis u ograničenom Markdownu, lokacija i naslovna slika. */
+  page_md?: string | null; location_name?: string | null; location_url?: string | null; cover_image_id?: string | null;
 }
+
+/** Adresa slike ili druge datoteke s poslužitelja (npr. /api/images/…) za <Image>. */
+export const apiUrl = (path: string) => (path.startsWith('/api/') ? `${API_URL}${path}` : path);
+export const imageSrc = (id: string) => `${API_URL}/api/images/${id}`;
 
 // ---- Ždrijeb eliminacije ----
 export interface BracketMatch {

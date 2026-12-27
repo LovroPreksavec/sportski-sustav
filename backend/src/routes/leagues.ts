@@ -162,7 +162,8 @@ leagues.get('/', wrap(async (req, res) => {
        LEFT JOIN users ow ON ow.id = l.owner_id
       WHERE ${VISIBLE_LEAGUES}
       ORDER BY l.season DESC, l.created_at DESC`, [u.id, u.role === 'organizer']);
-  res.json(rows.map((l) => leagueView(l, u.role === 'organizer' || l.owner_id === u.id)));
+  // Opis stranice turnira je velik i treba tek na detaljima.
+  res.json(rows.map(({ page_md: _page, ...l }) => leagueView(l, u.role === 'organizer' || l.owner_id === u.id)));
 }));
 
 /**

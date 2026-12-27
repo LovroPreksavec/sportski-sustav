@@ -365,3 +365,35 @@ a.badge:hover { background: var(--accent-soft); color: var(--accent); }
 }
 .bracket-match.needs-winner { border-color: var(--danger); }
 .bracket-match .num { font-variant-numeric: tabular-nums; }
+
+/* --- Stranica turnira --- */
+.league-cover { border-radius: 16px; overflow: hidden; background: var(--surface-2); aspect-ratio: 4 / 1; max-height: 260px; }
+.league-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.location-card .icon { color: var(--accent); }
+.map-frame { width: 100%; height: 320px; border: 0; border-radius: 12px; margin-top: .8rem; }
+.md { line-height: 1.6; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md h2 { font-size: 1.35rem; margin: 1.2rem 0 .5rem; } .md h3 { font-size: 1.1rem; margin: 1rem 0 .4rem; } .md h4 { font-size: 1rem; margin: .9rem 0 .3rem; }
+.md p, .md ul, .md ol { margin: 0 0 .8rem; } .md ul, .md ol { padding-left: 1.3rem; } .md li + li { margin-top: .2rem; }
+.md blockquote { margin: 0 0 .8rem; padding: .6rem .9rem; border-left: 4px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1.2rem 0; }
+.md-images { display: grid; gap: .5rem; margin: 0 0 .8rem; }
+.md-images.n2 { grid-template-columns: repeat(2, 1fr); } .md-images.n3 { grid-template-columns: repeat(3, 1fr); }
+.md-images img { width: 100%; display: block; border-radius: 10px; object-fit: cover; }
+.md-images.n2 img, .md-images.n3 img { aspect-ratio: 4 / 3; }
+.page-editor { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.editor-switch { display: none; margin-bottom: 0; }
+.preview-pane { position: sticky; top: 0; }
+.preview-frame { border: 1px dashed var(--border); border-radius: 14px; padding: 1rem; background: var(--bg); max-height: 70vh; overflow: auto; display: grid; gap: .8rem; }
+.toolbar { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .4rem; }
+.md-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; line-height: 1.5; resize: vertical; min-height: 16rem; }
+.thumb { width: 96px; height: 40px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.image-strip { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.image-tile { display: grid; gap: .3rem; padding: .35rem; border: 1px solid var(--border); border-radius: 10px; }
+.image-tile img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; }
+@media (max-width: 900px) {
+  .page-editor { grid-template-columns: 1fr; }
+  .editor-switch { display: flex; }
+  .page-editor.show-edit .preview-pane, .page-editor.show-preview .editor-pane { display: none; }
+  .preview-pane { position: static; }
+}
