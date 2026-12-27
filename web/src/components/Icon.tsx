@@ -34,6 +34,7 @@ const PATHS = {
   lock: <><rect x="4.5" y="10" width="15" height="10.5" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v3" /></>,
   // Nova captcha.
   refresh: <><path d="M20 11.5A8 8 0 1 1 17.7 6" /><path d="M20 3.5V9h-5.5" /></>,
+  image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.8" /><path d="m21 16-5-5-9 9" /></>,
 } as const;
 
 export type IconName = keyof typeof PATHS;

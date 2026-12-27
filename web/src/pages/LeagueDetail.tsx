@@ -8,14 +8,15 @@ import {
 import { Empty, ErrorBox, Loading, MatchStatus, Modal, MoneyInput, StatusBadge } from '../components/ui';
 import {
   FORMAT_HINT, FORMAT_LABEL, VISIBILITY_HINT, VISIBILITY_LABEL,
-  fmtDateTime, fmtMoney, fmtTime, fromLocalInput, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
+  fmtDateTime, fmtMoney, fmtTime, fromLocalInput, hasPage, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
 } from '../util';
 import { Icon } from '../components/Icon';
 import ApplyTeam from '../components/ApplyTeam';
 import Applications from '../components/Applications';
 import MatchEvents from '../components/MatchEvents';
+import { AboutTab, Cover } from '../components/LeaguePage';
 
-type Tab = 'tablica' | 'zdrijeb' | 'utakmice' | 'strijelci' | 'prijave' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
+type Tab = 'o-turniru' | 'tablica' | 'zdrijeb' | 'utakmice' | 'strijelci' | 'prijave' | 'ekipe' | 'raspored' | 'kotizacija' | 'problemi';
 /** Imena strijelaca po utakmici (matchId -> ekipe), za prikaz uz rezultat. */
 type MatchScorers = Record<string, { home: string[]; away: string[] }>;
 interface Issue { issue: 'unscheduled' | 'overdue' | 'venue_inactive' | 'needs_winner'; match: Match }
@@ -29,7 +30,8 @@ export default function LeagueDetail() {
   // Poveznica na turnir koji se dijeli nosi token; pamti se do kraja sesije preglednika.
   const shared = params.get('token');
   useEffect(() => { if (shared) setShareToken(shared); }, [shared]);
-  const [tab, setTab] = useState<Tab>('tablica');
+  // Bez odabira se otvara prva kartica (O turniru, kad stranica ima sadržaj).
+  const [tab, setTab] = useState<Tab | null>(null);
   const [applying, setApplying] = useState(false);
   const league = useLoad(() => get<League>(`/leagues/${id}`), [id, shared]);
   if (league.loading) return <Loading />;
@@ -41,13 +43,17 @@ export default function LeagueDetail() {
   const applicationsOpen = (l.match_count ?? 0) === 0 && l.status !== 'finished';
   const hasBracket = l.format !== 'league';
 
+  const page = hasPage(l);
   const tabs: [Tab, string][] = [
+    ...(page ? [['o-turniru', 'O turniru']] as [Tab, string][] : []),
     ...(l.format === 'knockout' ? [] : [['tablica', 'Tablica']] as [Tab, string][]),
     ...(hasBracket ? [['zdrijeb', 'Ždrijeb']] as [Tab, string][] : []),
     ['utakmice', 'Utakmice'], ['strijelci', 'Strijelci'],
-    ...(org ? [['prijave', 'Prijave'], ['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : [])];
+    ...(org ? [['prijave', 'Prijave'], ['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : []),
+    // Voditelj praznu stranicu nalazi na kraju, da je može ispuniti.
+    ...(!page && org ? [['o-turniru', 'Stranica turnira']] as [Tab, string][] : [])];
   // Eliminacija nema tablicu, pa se kreće od ždrijeba.
-  const current: Tab = tabs.some(([t]) => t === tab) ? tab : tabs[0][0];
+  const current: Tab = tab && tabs.some(([t]) => t === tab) ? tab : tabs[0][0];
 
   async function remove() {
     if (!confirm(`Obrisati ligu "${l.name}" i sve njezine utakmice?`)) return;
@@ -56,6 +62,7 @@ export default function LeagueDetail() {
 
   return (
     <div className="stack">
+      <Cover id={l.cover_image_id} />
       <div className="row between">
         <div><h1>{l.name}</h1><div className="muted">{l.sport} · sezona {seasonLabel(l)} · format ekipe {teamFormat(l)}{l.format === 'knockout' ? '' : ` · bodovanje ${l.points_win}-${l.points_draw}-${l.points_loss}`}</div>
           <div className="row small" style={{ gap: '.4rem', marginTop: '.2rem' }}>
@@ -66,6 +73,9 @@ export default function LeagueDetail() {
               </span>
             )}
             {l.owner_name && <span className="muted">vodi {l.owner_name}{org ? ' (vi)' : ''}</span>}
+            {l.location_name && (
+              <button className="link small" onClick={() => setTab('o-turniru')}><Icon name="pin" size={14} /> {l.location_name}</button>
+            )}
           </div>
           {l.fee_enabled && <div className="small"><Icon name="coins" size={14} /> Kotizacija {fmtMoney(Number(l.fee_amount ?? 0), l.fee_currency)} po ekipi{l.fee_note ? ` · ${l.fee_note}` : ''}</div>}
           {(l.editions?.length ?? 0) > 1 && (
@@ -96,6 +106,7 @@ export default function LeagueDetail() {
       <div className="tabs" role="tablist">
         {tabs.map(([t, label]) => <button key={t} role="tab" aria-selected={current === t} onClick={() => setTab(t)}>{label}</button>)}
       </div>
+      {current === 'o-turniru' && <AboutTab league={l} onChange={league.reload} />}
       {current === 'tablica' && <StandingsTab league={l} />}
       {current === 'zdrijeb' && <BracketTab league={l} org={org} />}
       {current === 'utakmice' && <MatchesTab league={l} org={org} />}

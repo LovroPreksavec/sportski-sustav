@@ -67,6 +67,20 @@ export async function upload(path: string, file: File): Promise<void> {
   }
 }
 
+/** Slika za stranicu turnira: šalje se sirova, a odgovor nosi adresu na kojoj se poslužuje. */
+export async function uploadImage(path: string, file: File): Promise<LeagueImage> {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(res.status, res.status === 413 ? 'Slika je prevelika (najviše 3 MB).' : data.error ?? 'Slika nije spremljena.', data.code);
+  }
+  return data as LeagueImage;
+}
+
 /** Preuzimanje priloga uz Authorization zaglavlje (obični link ga ne nosi). */
 export async function download(path: string, filename: string): Promise<void> {
   const res = await fetch(`${BASE}/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
@@ -118,7 +132,14 @@ export interface League {
   track_assists: boolean;
   /** Sva izdanja istog turnira (stiže uz detalje lige). */
   editions?: LeagueEdition[];
+  /** Stranica turnira (stiže uz detalje): opis u ograničenom Markdownu, lokacija i naslovna slika. */
+  page_md?: string | null; location_name?: string | null; location_url?: string | null; cover_image_id?: string | null;
 }
+export interface LeagueImage { id: string; url: string; mime_type: string; size_bytes: number; uploaded_at: string }
+export interface LeaguePageData { page_md: string | null; location_name: string | null; location_url: string | null; cover_image_id: string | null }
+export const imageSrc = (id: string) => `${BASE}/api/images/${id}`;
+/** Putanja s poslužitelja (npr. /api/images/…) kao adresa za preglednik, i kad API nije na istoj adresi. */
+export const apiUrl = (path: string) => (path.startsWith('/api/') ? `${BASE}${path}` : path);
 /** Ciklus natjecanja s izdanjima po sezonama. */
 export interface Series {
   id: string; name: string;

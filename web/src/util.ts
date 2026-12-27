@@ -147,3 +147,7 @@ export function fmtMoney(amount: number, currency = 'EUR') {
   try { return new Intl.NumberFormat('hr-HR', { style: 'currency', currency }).format(amount); }
   catch { return `${amount.toFixed(2)} ${currency}`; }
 }
+
+/** Ima li turnir išta na stranici (opis, lokaciju ili naslovnu sliku). */
+export const hasPage = (l: { page_md?: string | null; location_name?: string | null; cover_image_id?: string | null }) =>
+  !!(l.page_md?.trim() || l.location_name || l.cover_image_id);
