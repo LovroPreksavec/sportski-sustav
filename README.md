@@ -173,8 +173,10 @@ Stranica ekipe crta postavu na terenu **s klupom ispod** i javlja što ne valja 
 vratar** (zapis formacije i dalje ide od obrane, jer se formacije tako pišu: `4-3-3` = 4 obrane, 3 vezna, 3 napadača).
 
 Kapetan **povlači igrače** (mišem ili prstom, na webu i na mobitelu) na drugu liniju ili na klupu – formacija se
-preračuna odmah. Isto se može i bez povlačenja: dodir (ili Enter) na igrača ga odabere, a dodir na liniju ili klupu
-ga premjesti. Tablica sastava služi samo za podatke: ime, broj na dresu i uklanjanje igrača. Na webu se može upisati
+preračuna odmah. Povlačenjem se mijenja i **raspored unutar linije** (slijeva nadesno), npr. desetka u sredinu
+veznog reda; oznaka pokazuje gdje će igrač pasti, a raspored se pamti (`players.line_order`). Isto se može i bez
+povlačenja: dodir (ili Enter) na igrača ga odabere, a dodir na liniju ili klupu ga premjesti na njezin kraj; na webu
+ga strelice ←/→ pomiču unutar linije. Tablica sastava služi samo za podatke: ime, broj na dresu i uklanjanje igrača. Na webu se može upisati
 i cijela formacija (npr. `4-3-3`), pa sustav sam rasporedi igrače po linijama.
 
 > Prilozi se čuvaju u bazi (`application_documents.content`), pa jedan backup baze pokriva i dokumente,
