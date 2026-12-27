@@ -5,7 +5,7 @@ import { get, type PlayerSeason, type PlayerStats } from '../api';
 import { useTheme } from '../theme';
 import { Banner, Card, Empty, H1, Muted, T, s } from '../ui';
 import { Icon } from '../icons';
-import { POSITION_LABEL } from './TeamScreen';
+import { POSITION_LABEL } from '../pitch';
 
 /** Oznaka sezone: "2026/27" ako je upisana, inače godina. */
 export const seasonLabel = (x: { season: number; seasonLabel?: string | null }) => x.seasonLabel ?? String(x.season);

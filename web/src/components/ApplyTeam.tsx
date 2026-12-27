@@ -5,7 +5,8 @@ import { ErrorBox, Modal } from './ui';
 import { Icon } from './Icon';
 import { fmtMoney, POSITION_LABEL, teamFormat, useLoad } from '../util';
 
-const POSITIONS: Position[] = ['GK', 'DEF', 'MID', 'FWD'];
+// Redom kao na terenu i u brojanju: napad, vezni red, obrana, vratar.
+const POSITIONS: Position[] = ['FWD', 'MID', 'DEF', 'GK'];
 const MAX_DOC_BYTES = 5 * 1024 * 1024;
 const DOC_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic'];
 

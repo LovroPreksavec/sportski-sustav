@@ -168,9 +168,16 @@ Prijavu se dok čeka odluku može povući, a prilog zamijeniti.
 
 **Formacija** se ne upisuje nego **proizlazi iz pozicija igrača** prve postave: broj igrača u obrani, veznom
 redu i napadu daje zapis poput `4-3-3` za format 10+1 ili `2-1-2` za format 5+1. Igrači na klupi se ne broje.
-Stranica ekipe crta postavu na terenu i javlja što ne valja („u prvoj postavi nedostaje 2 igrača",
-„nije određen vratar"). Na webu kapetan može upisati željenu formaciju (npr. `4-3-3`) i sustav rasporedi igrače
-po linijama; na mobitelu se pozicija mijenja dodirom.
+Stranica ekipe crta postavu na terenu **s klupom ispod** i javlja što ne valja („u prvoj postavi nedostaje 2 igrača",
+„nije određen vratar"). Linije se prikazuju i broje odozgo prema dolje kao na terenu: **napad, vezni red, obrana,
+vratar** (zapis formacije i dalje ide od obrane, jer se formacije tako pišu: `4-3-3` = 4 obrane, 3 vezna, 3 napadača).
+
+Kapetan **povlači igrače** (mišem ili prstom, na webu i na mobitelu) na drugu liniju ili na klupu – formacija se
+preračuna odmah. Povlačenjem se mijenja i **raspored unutar linije** (slijeva nadesno), npr. desetka u sredinu
+veznog reda; oznaka pokazuje gdje će igrač pasti, a raspored se pamti (`players.line_order`). Isto se može i bez
+povlačenja: dodir (ili Enter) na igrača ga odabere, a dodir na liniju ili klupu ga premjesti na njezin kraj; na webu
+ga strelice ←/→ pomiču unutar linije. Tablica sastava služi samo za podatke: ime, broj na dresu i uklanjanje igrača. Na webu se može upisati
+i cijela formacija (npr. `4-3-3`), pa sustav sam rasporedi igrače po linijama.
 
 > Prilozi se čuvaju u bazi (`application_documents.content`), pa jedan backup baze pokriva i dokumente,
 > a nema zasebnog spremišta za podesiti. Dopušteni su PDF, JPEG, PNG, WEBP i HEIC.
