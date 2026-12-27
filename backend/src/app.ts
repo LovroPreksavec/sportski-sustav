@@ -13,6 +13,8 @@ import { applications } from './routes/applications.js';
 import { matchEvents, leagueStats, playerStatsRouter } from './routes/events.js';
 import { results } from './routes/results.js';
 import { equipment, damage } from './routes/equipment.js';
+import { notifications } from './routes/notifications.js';
+import { games, availability } from './routes/games.js';
 import { pool } from './db.js';
 
 export function createApp() {
@@ -47,6 +49,9 @@ export function createApp() {
   api.use('/', results);          // /matches/:id/result i /sync/results (sudac)
   api.use('/equipment', equipment);
   api.use('/damage-reports', damage);
+  api.use('/notifications', notifications);   // zvonce
+  api.use('/games', games);                   // utakmice izvan turnira i pozivi
+  api.use('/availability', availability);     // dostupan za igru, pretraga po imenu
   app.use('/api', api);
 
   if (config.webDist) {

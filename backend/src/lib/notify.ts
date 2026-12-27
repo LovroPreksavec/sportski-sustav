@@ -7,8 +7,31 @@ import {
 
 const expo = new Expo();
 
+/** Obavijest za zvonce u aplikaciji i push. `link` je putanja web aplikacije (npr. /lige/<id>). */
+export interface Notice {
+  kind: string; title: string; body: string; link?: string | null; data?: Record<string, unknown>;
+}
+
+/**
+ * Obavijest korisnicima: spremi se u aplikaciji (zvonce) i pošalje pushom.
+ * Greške ne smiju srušiti glavnu operaciju, pa se samo zabilježe.
+ */
+export async function notifyUsers(userIds: (string | null | undefined)[], n: Notice): Promise<void> {
+  const ids = [...new Set(userIds.filter((x): x is string => !!x))];
+  if (!ids.length) return;
+  try {
+    await pool.query(
+      `INSERT INTO notifications(user_id, kind, title, body, link)
+       SELECT id, $2, $3, $4, $5 FROM users WHERE id = ANY($1) AND deleted_at IS NULL`,
+      [ids, n.kind, n.title.slice(0, 120), n.body.slice(0, 400), n.link ?? null]);
+  } catch (e) {
+    console.warn('Obavijest nije spremljena:', (e as Error).message);
+  }
+  await pushToUsers(ids, n.title, n.body, { ...n.data, type: n.kind, link: n.link ?? null });
+}
+
 /** Šalje push obavijest korisnicima. Greške ne smiju srušiti glavnu operaciju. */
-export async function pushToUsers(userIds: string[], title: string, body: string, data: Record<string, unknown> = {}) {
+async function pushToUsers(userIds: string[], title: string, body: string, data: Record<string, unknown> = {}) {
   if (!userIds.length) return;
   try {
     const { rows } = await pool.query<{ push_token: string }>(
@@ -53,13 +76,13 @@ export async function emailToUsers(
 }
 
 interface MatchRow extends MatchInfo {
-  id: string; refereeId: string | null; homeCaptain: string | null; awayCaptain: string | null;
+  id: string; leagueId: string; refereeId: string | null; homeCaptain: string | null; awayCaptain: string | null;
 }
 
 /** Podaci o utakmici + tko je uz nju vezan (kapetani ekipa i sudac). */
 export async function matchDetails(matchId: string): Promise<MatchRow | null> {
   const { rows } = await pool.query(
-    `SELECT m.id, m.starts_at, m.referee_id, l.name AS league_name,
+    `SELECT m.id, m.league_id, m.starts_at, m.referee_id, l.name AS league_name,
             COALESCE(h.name, 'ekipa još nije poznata') AS home_name,
             COALESCE(a.name, 'ekipa još nije poznata') AS away_name, v.name AS venue_name,
             h.captain_id AS home_captain, a.captain_id AS away_captain
@@ -72,7 +95,7 @@ export async function matchDetails(matchId: string): Promise<MatchRow | null> {
   const r = rows[0];
   if (!r) return null;
   return {
-    id: r.id, leagueName: r.league_name, homeName: r.home_name, awayName: r.away_name,
+    id: r.id, leagueId: r.league_id, leagueName: r.league_name, homeName: r.home_name, awayName: r.away_name,
     venueName: r.venue_name, startsAt: r.starts_at,
     refereeId: r.referee_id, homeCaptain: r.home_captain, awayCaptain: r.away_captain,
   };
@@ -94,12 +117,12 @@ export async function notifyMatchScheduled(
   if (prev && !changed) return;                      // ništa se bitno nije promijenilo
 
   await emailToUsers(people(m), (u) => (prev ? matchChangedMail(u.email, u.name, m, prev) : matchScheduledMail(u.email, u.name, m)));
-  await pushToUsers(
-    people(m).filter((x): x is string => !!x),
-    prev ? 'Promjena termina' : 'Termin je određen',
-    `${m.homeName} – ${m.awayName}: ${fmtWhen(m.startsAt)}, ${m.venueName ?? 'teren nije određen'}`,
-    { type: 'match_schedule', matchId },
-  );
+  await notifyUsers(people(m), {
+    kind: 'match_schedule',
+    title: prev ? 'Promjena termina' : 'Termin je određen',
+    body: `${m.homeName} – ${m.awayName}: ${fmtWhen(m.startsAt)}, ${m.venueName ?? 'teren nije određen'}`,
+    link: `/lige/${m.leagueId}`, data: { matchId },
+  });
 }
 
 /**
@@ -116,8 +139,10 @@ export async function notifyFreedSlot(venueId: string, during: string) {
            WHERE b.venue_id = w.venue_id AND b.status = 'confirmed' AND b.during && w.during)`,
     [venueId, during]);
   if (!rows.length) return;
-  await pushToUsers(rows.map((r) => r.user_id), 'Termin je slobodan!',
-    `Oslobodio se termin na: ${rows[0].name}. Rezerviraj prije drugih.`, { type: 'slot_free', venueId });
+  await notifyUsers(rows.map((r) => r.user_id), {
+    kind: 'slot_free', title: 'Termin je slobodan!',
+    body: `Oslobodio se termin na: ${rows[0].name}. Rezerviraj prije drugih.`, link: '/termini', data: { venueId },
+  });
   const when = fmtWhen(during.replace(/^[[(]"?/, '').split(/"?,/)[0]);
   await emailToUsers(rows.map((r) => r.user_id), (u) => slotFreeMail(u.email, u.name, rows[0].name, when));
   await pool.query('DELETE FROM slot_watches WHERE id = ANY($1)', [rows.map((r) => r.id)]);

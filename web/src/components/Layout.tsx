@@ -4,11 +4,13 @@ import { useAuth } from '../auth';
 import { useTheme, THEMES } from '../theme';
 import type { Role } from '../api';
 import { Brand, Icon, type IconName } from './Icon';
+import Bell from './Bell';
 
 const NAV: { to: string; label: string; ico: IconName; roles?: Role[] }[] = [
   { to: '/', label: 'Početna', ico: 'home' },
   { to: '/termini', label: 'Termini i rezervacije', ico: 'calendar' },
   { to: '/lige', label: 'Lige i tablice', ico: 'trophy' },
+  { to: '/igre', label: 'Igraj – pozivi na utakmicu', ico: 'ball' },
   { to: '/ekipe', label: 'Ekipe i sastavi', ico: 'users' },
   { to: '/tereni', label: 'Tereni i QR kodovi', ico: 'pin', roles: ['organizer'] },
   { to: '/oprema', label: 'Oprema i oštećenja', ico: 'toolbox' },
@@ -42,6 +44,7 @@ export default function Layout() {
         <Brand />
         <span className="muted grow hide-sm">{current?.label}</span>
         <span className="small muted hide-sm">{user?.name}</span>
+        <Bell />
       </div>
 
       <div className={`overlay ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />

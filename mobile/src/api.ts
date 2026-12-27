@@ -235,3 +235,20 @@ export interface TeamApplication {
   status: ApplicationStatus; decision_note: string | null; decided_at: string | null; created_at: string;
   player_count: number; document_id: string | null; document_name: string | null;
 }
+
+/** Obavijest iz zvonca; `link` je putanja web aplikacije (mobitel je prevodi u ekran). */
+export interface AppNotification { id: string; kind: string; title: string; body: string; link: string | null; createdAt: string; read: boolean }
+export interface Notifications { unread: number; items: AppNotification[] }
+
+/** Utakmica izvan turnira. */
+export type GameStatus = 'invited' | 'accepted' | 'declined';
+export interface Game {
+  id: string; title: string; sport: string; startsAt: string; durationMin: number; place: string; hasLocation: boolean;
+  playersNeeded: number; accepted: number; spotsLeft: number; note: string | null; openNearby: boolean;
+  status: 'open' | 'cancelled'; ended: boolean; organizerName: string; isOrganizer: boolean;
+  myStatus: GameStatus | null; distanceKm: number | null; shareUrl: string | null; nearbySendsLeft: number | null;
+  players?: { id: string; name: string; status: GameStatus; source: 'direct' | 'nearby' | 'link' | 'self' }[];
+}
+export interface GameLists { mine: Game[]; invited: Game[]; nearby: Game[] }
+export interface Availability { availableUntil: string | null; invitable: boolean; hasLocation: boolean }
+export interface Person { id: string; name: string; available: boolean }

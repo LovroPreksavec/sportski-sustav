@@ -7,6 +7,7 @@ import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, type AuthUser } from '../lib/auth.js';
 import { leagueAccessFor } from '../lib/access.js';
 import { applicationDecisionMail, applicationReceivedMail, queueMail } from '../lib/mail.js';
+import { notifyUsers } from '../lib/notify.js';
 import { config } from '../config.js';
 
 export const applications = Router();
@@ -71,7 +72,7 @@ async function loadApplication(id: string, user: AuthUser) {
 /** O prijavi odlučuje voditelj natjecanja. Vraća prijavu zaključanu za izmjenu. */
 async function lockForDecision(c: PoolClient, id: string, user: AuthUser) {
   const { rows } = await c.query(
-    `SELECT a.id, a.league_id, a.team_id, a.status, t.name AS team_name, l.name AS league_name, l.owner_id,
+    `SELECT a.id, a.league_id, a.team_id, a.applicant_id, a.status, t.name AS team_name, l.name AS league_name, l.owner_id,
             u.name AS applicant_name, u.email AS applicant_email, u.notify_email
        FROM team_applications a
        JOIN teams t ON t.id = a.team_id
@@ -185,16 +186,29 @@ applications.post('/', applyLimiter, wrap(async (req, res) => {
 
   const { rows } = await pool.query(`${SELECT_APPLICATION} WHERE a.id = $1`, [created.id]);
   res.status(201).json(rows[0]);
-  notifyOrganizers(created).catch((e) => console.warn('Obavijest:', e));
+  notifyOrganizers({ ...created, leagueId: b.leagueId }).catch((e) => console.warn('Obavijest:', e));
 }));
 
 /** Javi da je stigla prijava: vlasniku turnira i globalnim organizatorima (onima koji žele mailove). */
-async function notifyOrganizers(a: { teamName: string; leagueName: string; ownerId: string | null }) {
+async function notifyOrganizers(a: { teamName: string; leagueName: string; leagueId: string; ownerId: string | null }) {
   const { rows } = await pool.query(
-    `SELECT name, email FROM users
-      WHERE (role = 'organizer' OR id = $1::uuid)
-        AND deleted_at IS NULL AND notify_email AND email_verified_at IS NOT NULL`, [a.ownerId]);
-  for (const o of rows) queueMail(applicationReceivedMail(o.email, o.name, a.teamName, a.leagueName));
+    `SELECT id, name, email, notify_email AND email_verified_at IS NOT NULL AS wants_mail FROM users
+      WHERE (role = 'organizer' OR id = $1::uuid) AND deleted_at IS NULL`, [a.ownerId]);
+  for (const o of rows) if (o.wants_mail) queueMail(applicationReceivedMail(o.email, o.name, a.teamName, a.leagueName));
+  await notifyUsers(rows.map((o) => o.id), {
+    kind: 'application', title: 'Nova prijava ekipe', body: `${a.teamName} se prijavila na ${a.leagueName}.`,
+    link: `/lige/${a.leagueId}`,
+  });
+}
+
+/** Odluka o prijavi: zvonce/push prijavitelju (mail ide zasebno, ako ga želi). */
+function notifyDecision(a: { applicant_id: string; league_id: string; team_name: string; league_name: string }, approved: boolean) {
+  notifyUsers([a.applicant_id], {
+    kind: 'application_decision',
+    title: approved ? 'Prijava je prihvaćena' : 'Prijava je odbijena',
+    body: `${a.team_name} – ${a.league_name}`,
+    link: `/lige/${a.league_id}`,
+  }).catch((e) => console.warn('Obavijest:', e));
 }
 
 /** Popis prijava: organizator vidi sve, vlasnik turnira prijave svojih turnira, ostali svoje. */
@@ -299,6 +313,7 @@ applications.post('/:id/approve', wrap(async (req, res) => {
 
   const { rows } = await pool.query(`${SELECT_APPLICATION} WHERE a.id = $1`, [decided.id]);
   res.json(rows[0]);
+  notifyDecision(decided, true);
   if (decided.notify_email) {
     queueMail(applicationDecisionMail(decided.applicant_email, decided.applicant_name, decided.team_name, decided.league_name, true, b.note ?? null));
   }
@@ -317,6 +332,7 @@ applications.post('/:id/reject', wrap(async (req, res) => {
 
   const { rows } = await pool.query(`${SELECT_APPLICATION} WHERE a.id = $1`, [decided.id]);
   res.json(rows[0]);
+  notifyDecision(decided, false);
   if (decided.notify_email) {
     queueMail(applicationDecisionMail(decided.applicant_email, decided.applicant_name, decided.team_name, decided.league_name, false, b.note ?? null));
   }

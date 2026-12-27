@@ -3,7 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native
 import { useFocusEffect } from '@react-navigation/native';
 import { del, get, patch, post, put, type Formation, type Player, type Position, type TeamDetail } from '../api';
 import { useTheme } from '../theme';
-import { Banner, Btn, Card, Chip, Empty, Field, H1, Muted, T, s } from '../ui';
+import { Banner, Btn, Card, Chip, Empty, Field, H1, Muted, Sheet, T, s } from '../ui';
 import { Icon } from '../icons';
 import { Pitch, PITCH_LINES, POSITION_LABEL, type LineupUpdate } from '../pitch';
 
@@ -78,6 +78,8 @@ export default function TeamScreen({ route, navigation }: any) {
     );
   }
 
+  const editingPlayer = team.players.find((x) => x.id === editing) ?? null;
+
   const f = team.formation;
   const starters = team.players.filter((x) => x.starter);
 
@@ -129,6 +131,7 @@ export default function TeamScreen({ route, navigation }: any) {
 
       <T bold>Sastav</T>
       {team.canManage && <Muted>Pozicija i klupa mijenjaju se na terenu; ovdje olovka uređuje ime i broj na dresu, a kanta uklanja igrača.</Muted>}
+      {team.canManage && <Btn kind="ghost" title="+ Dodaj igrača" onPress={() => setAdding(true)} />}
       {team.players.length === 0 && <Empty>Sastav je prazan.</Empty>}
       {/* Istim redom kao na terenu: napad, vezni red, obrana, vratar, pa klupa – jedna kartica po liniji. */}
       {[...PITCH_LINES.map((pos) => ({ key: pos, title: POSITION_LABEL[pos], list: team.players.filter((x) => x.starter && x.position === pos) })),
@@ -139,49 +142,51 @@ export default function TeamScreen({ route, navigation }: any) {
             <Muted style={{ fontWeight: '700', paddingVertical: 6 }}>{g.title.toUpperCase()} · {g.list.length}</Muted>
             {g.list.map((pl, i) => (
               <View key={pl.id} style={{ borderTopWidth: i ? 1 : 0, borderTopColor: p.border, paddingVertical: 8 }}>
-                {team.canManage && editing === pl.id
-                  ? <EditPlayer player={pl} busy={busy} onSave={(body) => saveData(pl, body)} onCancel={() => setEditing(null)} />
-                  : (
-                    <View style={s.row}>
-                      <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
-                        backgroundColor: pl.shirtNumber === null ? p.surface2 : p.accentSoft }}>
-                        <T bold style={{ color: pl.shirtNumber === null ? p.muted : p.accent }}>{pl.shirtNumber ?? '–'}</T>
-                      </View>
-                      <Pressable style={{ flex: 1, paddingVertical: 4 }} onPress={() => navigation.navigate('Player', { playerId: pl.id })}
-                        accessibilityRole="button" accessibilityLabel={`Statistika – ${pl.name}`}>
-                        <T bold>{pl.name}</T>
-                        {!pl.starter && <Muted>{POSITION_LABEL[pl.position]}</Muted>}
+                <View style={s.row}>
+                  <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center',
+                    backgroundColor: pl.shirtNumber === null ? p.surface2 : p.accentSoft }}>
+                    <T bold style={{ color: pl.shirtNumber === null ? p.muted : p.accent }}>{pl.shirtNumber ?? '–'}</T>
+                  </View>
+                  <Pressable style={{ flex: 1, paddingVertical: 4 }} onPress={() => navigation.navigate('Player', { playerId: pl.id })}
+                    accessibilityRole="button" accessibilityLabel={`Statistika – ${pl.name}`}>
+                    <T bold>{pl.name}</T>
+                    {!pl.starter && <Muted>{POSITION_LABEL[pl.position]}</Muted>}
+                  </Pressable>
+                  {team.canManage && (
+                    <>
+                      <Pressable onPress={() => setEditing(pl.id)} hitSlop={8} style={{ padding: 6 }}
+                        accessibilityRole="button" accessibilityLabel={`Uredi – ${pl.name}`}>
+                        <Icon name="edit" size={20} color={p.muted} />
                       </Pressable>
-                      {team.canManage && (
-                        <>
-                          <Pressable onPress={() => setEditing(pl.id)} hitSlop={8} style={{ padding: 6 }}
-                            accessibilityRole="button" accessibilityLabel={`Uredi – ${pl.name}`}>
-                            <Icon name="edit" size={20} color={p.muted} />
-                          </Pressable>
-                          <Pressable onPress={() => removePlayer(pl)} hitSlop={8} style={{ padding: 6 }}
-                            accessibilityRole="button" accessibilityLabel={`Ukloni – ${pl.name}`}>
-                            <Icon name="trash" size={20} color={p.danger} />
-                          </Pressable>
-                        </>
-                      )}
-                    </View>
+                      <Pressable onPress={() => removePlayer(pl)} hitSlop={8} style={{ padding: 6 }}
+                        accessibilityRole="button" accessibilityLabel={`Ukloni – ${pl.name}`}>
+                        <Icon name="trash" size={20} color={p.danger} />
+                      </Pressable>
+                    </>
                   )}
+                </View>
               </View>
             ))}
           </Card>
         ))}
 
-      {team.canManage && (adding ? (
-        <Card>
-          <T bold>Novi igrač</T>
+      {team.canManage && (
+        <Sheet visible={adding} title="Novi igrač" subtitle={team.name} onClose={() => setAdding(false)}>
           <Field label="Ime i prezime" value={name} onChangeText={setName} />
           <Field label="Broj na dresu (neobavezno)" value={shirt} onChangeText={setShirt} keyboardType="number-pad" />
           <T bold>Pozicija</T>
           <View style={s.wrap}>{PITCH_LINES.map((x) => <Chip key={x} label={POSITION_LABEL[x]} active={pos === x} onPress={() => setPos(x)} />)}</View>
           <Btn title="Dodaj u sastav" onPress={addPlayer} busy={busy} disabled={name.trim().length < 2} />
           <Btn kind="ghost" title="Odustani" onPress={() => setAdding(false)} />
-        </Card>
-      ) : <Btn kind="ghost" title="+ Dodaj igrača" onPress={() => setAdding(true)} />)}
+        </Sheet>
+      )}
+      {team.canManage && (
+        <Sheet visible={!!editingPlayer} title="Uredi igrača" subtitle={editingPlayer ? POSITION_LABEL[editingPlayer.position] : undefined}
+          onClose={() => setEditing(null)}>
+          {editingPlayer && <EditPlayer player={editingPlayer} busy={busy}
+            onSave={(body) => saveData(editingPlayer, body)} onCancel={() => setEditing(null)} />}
+        </Sheet>
+      )}
 
       {team.canManage && (
         <Muted>

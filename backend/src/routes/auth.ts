@@ -193,8 +193,12 @@ auth.post('/delete-account/confirm', limiter, wrap(async (req, res) => {
     await c.query(
       `UPDATE users SET email = 'obrisan-' || id || '@deleted.invalid', name = 'Obrisani korisnik', password_hash = $2,
               push_token = NULL, deleted_at = now(), delete_token_hash = NULL, delete_token_expires = NULL,
-              verify_token_hash = NULL, verify_token_expires = NULL
+              verify_token_hash = NULL, verify_token_expires = NULL,
+              available_until = NULL, avail_lat = NULL, avail_lng = NULL, invitable = false
         WHERE id = $1`, [u.id, junk]);
+    // Njegove utakmice izvan turnira se otkazuju, a s tuđih odlazi.
+    await c.query(`UPDATE games SET status = 'cancelled' WHERE organizer_id = $1 AND status = 'open'`, [u.id]);
+    await c.query('DELETE FROM game_players WHERE user_id = $1', [u.id]);
     return { user: u, freed: cancelled.rows };
   });
   res.json({ ok: true });

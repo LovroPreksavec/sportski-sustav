@@ -316,6 +316,33 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 | `REMINDER_INTERVAL_MIN` | 15 | koliko često radnik provjerava |
 | `REMINDERS` | – | `off` isključuje podsjetnike |
 
+### Zvonce u aplikaciji
+Sve što ide pushom sprema se i u aplikaciji (tablica `notifications`), pa se može pročitati i na webu i kad push
+nije stigao. Zvonce je u gornjoj traci weba i u zaglavlju mobilne aplikacije, sa značkom nepročitanih. Dodir na
+obavijest vodi na turnir, utakmicu ili opremu, a označava je pročitanom. Isto radi i dodir na push obavijest.
+Obavijesti starije od 90 dana brišu se same.
+
+## Utakmice izvan turnira (Igraj)
+Na webu *Igraj – pozivi na utakmicu*, na mobitelu kartica **Igraj**. Bilo koji korisnik napravi utakmicu
+(vrijeme, mjesto, koliko igrača treba) i zove igrače na tri načina:
+
+| Način | Tko prima poziv |
+|---|---|
+| **Po imenu** | korisnik kojeg pronađeš pretragom; pronaći se mogu samo oni koji su uključili *Mogu me pronaći po imenu* |
+| **U okolici** | igrači koji su se označili *Dostupan sam sada*, u krugu od 2, 5, 10 ili 25 km od mjesta utakmice, najbliži prvi |
+| **Poveznicom** | bilo tko (WhatsApp, SMS…); s poveznicom se vidi i zatvorena utakmica i javlja se jednim klikom |
+
+**Otvorena** utakmica (zadano) vidljiva je dostupnim igračima u okolici, pa se mogu i sami javiti. Kad se
+popune sva mjesta, sljedeći se ne može javiti, ni kad se dvojica jave istodobno. Pozivi, odgovori, promjene
+i otkazivanje stižu u zvonce i pushom.
+
+**Privatnost lokacije.** Dostupnost traži lokaciju uređaja, a sprema se **zaokružena na 0,01° (oko 1 km)**.
+Drugima se nikad ne vraća, nego samo približna udaljenost (*~3 km*). Dostupnost sama istječe nakon odabranog
+vremena (najviše 12 sati), a *Više nisam dostupan* odmah briše lokaciju. Brisanje računa briše i nju.
+
+**Zaštita od spama.** Najviše 10 novih utakmica dnevno po korisniku i 60 pozvanih po utakmici. Poziv u okolici
+šalje se najviše 3 puta po utakmici, svaki put do 30 igrača, a isti igrač ne dobiva isti poziv dvaput.
+
 ## Uloge
 Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može pokvariti; ostale dodjeljuje organizator.
 Uz globalne uloge postoji i **voditelj turnira**: tko napravi turnir, vodi ga – ali samo njega.

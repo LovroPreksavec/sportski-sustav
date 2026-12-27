@@ -24,7 +24,13 @@ const PATHS = {
   assist: <><Circle cx="17.5" cy="16.5" r="3.5" /><Path d="M4 6.5c0 6 4.4 9.3 9.8 10" /><Path d="M4 11.5v-5h5" /></>,
   edit: <><Path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4Z" /><Path d="m13.5 6.5 4 4" /></>,
   trash: <><Path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5.5 6l1 14a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1l1-14" /><Path d="M10 11v6M14 11v6" /></>,
+  share: <><Circle cx="18" cy="5" r="2.5" /><Circle cx="6" cy="12" r="2.5" /><Circle cx="18" cy="19" r="2.5" /><Path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></>,
+  locate: <><Circle cx="12" cy="12" r="7" /><Circle cx="12" cy="12" r="2.5" /><Path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>,
+  plus: <Path d="M12 5v14M5 12h14" />,
+  users: <><Circle cx="9" cy="8" r="3.5" /><Path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><Path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2a6.5 6.5 0 0 1 3.5 5.8" /></>,
+  calendar: <><Rect x="3" y="4.5" width="18" height="16.5" rx="2" /><Path d="M3 9.5h18M8 2.5v4M16 2.5v4" /></>,
   chart: <><Path d="M4 4v16h16" /><Path d="M8 17v-5M12.5 17V8M17 17v-7" /></>,
+  close: <Path d="M6 6l12 12M18 6 6 18" />,
   // Nova captcha.
   refresh: <><Path d="M20 11.5A8 8 0 1 1 17.7 6" /><Path d="M20 3.5V9h-5.5" /></>,
 } as const;
