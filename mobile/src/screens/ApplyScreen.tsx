@@ -5,10 +5,11 @@ import { get, post, uploadFile, type League, type Position, type Team, type Team
 import { useAuth } from '../auth';
 import { useTheme } from '../theme';
 import { Banner, Btn, Card, Chip, Field, H1, Muted, Screen, T, s } from '../ui';
-import { POSITION_LABEL } from './TeamScreen';
+import { POSITION_LABEL } from '../pitch';
 import { fmtMoney } from './LeaguesScreen';
 
-const POSITIONS: Position[] = ['GK', 'DEF', 'MID', 'FWD'];
+// Redom kao na terenu i u brojanju: napad, vezni red, obrana, vratar.
+const POSITIONS: Position[] = ['FWD', 'MID', 'DEF', 'GK'];
 const MAX_DOC_BYTES = 5 * 1024 * 1024;
 const DOC_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic'];
 

@@ -1,14 +1,11 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { del, get, post, put, type Formation, type Player, type Position, type TeamDetail } from '../api';
+import { del, get, patch, post, put, type Formation, type Player, type Position, type TeamDetail } from '../api';
 import { useTheme } from '../theme';
 import { Banner, Btn, Card, Chip, Empty, Field, H1, Muted, T, s } from '../ui';
 import { Icon } from '../icons';
-
-export const POSITION_LABEL: Record<Position, string> = { GK: 'Vratar', DEF: 'Obrana', MID: 'Vezni red', FWD: 'Napad' };
-export const POSITION_SHORT: Record<Position, string> = { GK: 'VR', DEF: 'OBR', MID: 'VEZ', FWD: 'NAP' };
-const POSITIONS: Position[] = ['GK', 'DEF', 'MID', 'FWD'];
+import { Pitch, PITCH_LINES, POSITION_LABEL, type LineupChange } from '../pitch';
 
 /** Prikaz ekipe: formacija prema formatu natjecanja i sastav (kapetan ga i mijenja). */
 export default function TeamScreen({ route, navigation }: any) {
@@ -23,6 +20,8 @@ export default function TeamScreen({ route, navigation }: any) {
   const [pos, setPos] = useState<Position>('MID');
   const [shirt, setShirt] = useState('');
   const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try { setTeam(await get<TeamDetail>(`/teams/${teamId}${leagueId ? `?leagueId=${leagueId}` : ''}`)); setError(''); }
@@ -31,9 +30,20 @@ export default function TeamScreen({ route, navigation }: any) {
   useFocusEffect(useCallback(() => { void load(); }, [load]));
   useLayoutEffect(() => { if (team) navigation.setOptions({ title: team.name }); }, [navigation, team]);
 
-  async function change(player: Player, body: Partial<{ position: Position; starter: boolean }>) {
+  /** Premještanje na terenu: odmah se vidi, a poslužitelj vrati sastav i preračunatu formaciju. */
+  async function move(player: Player, change: LineupChange) {
+    setTeam((t) => (t ? { ...t, players: t.players.map((x) => (x.id === player.id ? { ...x, ...change } : x)) } : t));
+    try {
+      const r = await put<{ players: Player[]; formation: Formation }>(
+        `/teams/${teamId}/lineup${team?.league ? `?leagueId=${team.league.id}` : ''}`, { players: [{ id: player.id, ...change }] });
+      setTeam((t) => (t ? { ...t, players: r.players, formation: r.formation } : t));
+    } catch (e) { Alert.alert('Greška', (e as Error).message); await load(); }
+  }
+
+  /** Uređivanje podataka igrača (ime, broj na dresu). */
+  async function saveData(player: Player, body: { name: string; shirtNumber: number | null }) {
     setBusy(true);
-    try { await put(`/teams/${teamId}/lineup`, { players: [{ id: player.id, ...body }] }); await load(); }
+    try { await patch(`/teams/${teamId}/players/${player.id}`, body); setEditing(null); await load(); }
     catch (e) { Alert.alert('Greška', (e as Error).message); }
     finally { setBusy(false); }
   }
@@ -72,6 +82,7 @@ export default function TeamScreen({ route, navigation }: any) {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
+      scrollEnabled={!dragging}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
       <View>
         <H1>{team.name}</H1>
@@ -92,14 +103,24 @@ export default function TeamScreen({ route, navigation }: any) {
         <Muted>Formacija{team.league ? ` · ${team.league.name}` : ''}</Muted>
         <T bold style={{ fontSize: 40, letterSpacing: 1 }}>{f.label || '—'}</T>
         <Muted>Format {f.format} · u prvoj postavi {starters.length}</Muted>
+        {/* Redom kao na terenu: napad, vezni red, obrana, vratar. */}
+        <View style={[s.wrap, { justifyContent: 'center', marginTop: 6 }]}>
+          {PITCH_LINES.map((pos) => (
+            <View key={pos} style={{ alignItems: 'center', minWidth: 60, paddingVertical: 4, paddingHorizontal: 6, borderRadius: 8, backgroundColor: p.surface2 }}>
+              <Muted style={{ fontSize: 11 }}>{POSITION_LABEL[pos]}</Muted>
+              <T bold>{pos === 'GK' ? f.goalkeepers : f.lines.find((l) => l.position === pos)?.count ?? 0}</T>
+            </View>
+          ))}
+        </View>
       </Card>
       {f.valid
         ? <Banner kind="ok" icon="checkCircle">Prva postava odgovara formatu {f.format}.</Banner>
         : f.problems.map((pr, i) => <Banner key={i} kind="warn">{pr}</Banner>)}
 
-      <Pitch players={team.players} formation={f} />
+      <Pitch players={team.players} formation={f} editable={team.canManage} onMove={move} onDragChange={setDragging} />
 
       <T bold>Sastav</T>
+      {team.canManage && <Muted>Pozicija i klupa mijenjaju se na terenu; ovdje se uređuju ime i broj na dresu.</Muted>}
       {team.players.length === 0 && <Empty>Sastav je prazan.</Empty>}
       {team.players.map((pl) => (
         <Card key={pl.id}>
@@ -113,17 +134,14 @@ export default function TeamScreen({ route, navigation }: any) {
               <Icon name="chart" size={18} color={p.muted} />
             </View>
           </Pressable>
-          {team.canManage && (
-            <>
-              <View style={s.wrap}>
-                {POSITIONS.map((x) => (
-                  <Chip key={x} label={POSITION_SHORT[x]} active={pl.position === x} onPress={() => change(pl, { position: x })} />
-                ))}
-                <Chip label={pl.starter ? 'U postavi' : 'Na klupi'} active={pl.starter} onPress={() => change(pl, { starter: !pl.starter })} />
+          {team.canManage && (editing === pl.id
+            ? <EditPlayer player={pl} busy={busy} onSave={(body) => saveData(pl, body)} onCancel={() => setEditing(null)} />
+            : (
+              <View style={s.row}>
+                <View style={{ flex: 1 }}><Btn kind="ghost" title="Uredi" onPress={() => setEditing(pl.id)} /></View>
+                <View style={{ flex: 1 }}><Btn kind="danger" title="Ukloni" onPress={() => removePlayer(pl)} /></View>
               </View>
-              <Btn kind="ghost" title="Ukloni igrača" onPress={() => removePlayer(pl)} />
-            </>
-          )}
+            ))}
         </Card>
       ))}
 
@@ -133,7 +151,7 @@ export default function TeamScreen({ route, navigation }: any) {
           <Field label="Ime i prezime" value={name} onChangeText={setName} />
           <Field label="Broj na dresu (neobavezno)" value={shirt} onChangeText={setShirt} keyboardType="number-pad" />
           <T bold>Pozicija</T>
-          <View style={s.wrap}>{POSITIONS.map((x) => <Chip key={x} label={POSITION_LABEL[x]} active={pos === x} onPress={() => setPos(x)} />)}</View>
+          <View style={s.wrap}>{PITCH_LINES.map((x) => <Chip key={x} label={POSITION_LABEL[x]} active={pos === x} onPress={() => setPos(x)} />)}</View>
           <Btn title="Dodaj u sastav" onPress={addPlayer} busy={busy} disabled={name.trim().length < 2} />
           <Btn kind="ghost" title="Odustani" onPress={() => setAdding(false)} />
         </Card>
@@ -141,38 +159,31 @@ export default function TeamScreen({ route, navigation }: any) {
 
       {team.canManage && (
         <Muted>
-          Pozicija igrača određuje formaciju: broj igrača u obrani, veznom redu i napadu (npr. 4-3-3).
-          Igrači na klupi se ne broje. Dodir na igrača otvara njegovu statistiku kroz godine.
+          Zapis formacije ide od obrane prema napadu (4-3-3 = 4 obrane, 3 vezna, 3 napadača). Igrači na klupi se ne broje.
+          Dodir na ime u sastavu otvara statistiku igrača kroz godine.
         </Muted>
       )}
     </ScrollView>
   );
 }
 
-/** Formacija na terenu: napad gore, vratar dolje. */
-function Pitch({ players, formation }: { players: Player[]; formation: Formation }) {
-  const { p } = useTheme();
-  const starters = players.filter((x) => x.starter);
-  const rows: Position[] = ['FWD', 'MID', 'DEF', 'GK'];
+/** Ime i broj na dresu – pozicija se mijenja na terenu. */
+function EditPlayer({ player, busy, onSave, onCancel }: {
+  player: Player; busy: boolean; onSave: (body: { name: string; shirtNumber: number | null }) => void; onCancel: () => void;
+}) {
+  const [name, setName] = useState(player.name);
+  const [nr, setNr] = useState(player.shirtNumber?.toString() ?? '');
+  const nrOk = nr.trim() === '' || (/^\d{1,2}$/.test(nr.trim()) && +nr >= 1);
   return (
-    <View accessibilityLabel={`Formacija ${formation.label || 'nije složena'}`}
-      style={{ backgroundColor: p.accentSoft, borderColor: p.border, borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 }}>
-      {rows.map((pos) => {
-        const line = starters.filter((x) => x.position === pos);
-        return (
-          <View key={pos} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}>
-            <Muted style={{ width: 34, fontWeight: '700' }}>{POSITION_SHORT[pos]}</Muted>
-            <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 }}>
-              {line.map((pl) => (
-                <View key={pl.id} style={{ backgroundColor: p.surface, borderColor: p.border, borderWidth: 1, borderRadius: 10, paddingVertical: 4, paddingHorizontal: 8, alignItems: 'center', minWidth: 64 }}>
-                  <T bold style={{ color: p.accent, fontSize: 13 }}>{pl.shirtNumber ?? '–'}</T>
-                  <T style={{ fontSize: 11 }} numberOfLines={1}>{pl.name.split(' ').slice(-1)[0]}</T>
-                </View>
-              ))}
-            </View>
-          </View>
-        );
-      })}
+    <View style={{ gap: 8 }}>
+      <Field label="Ime i prezime" value={name} onChangeText={setName} maxLength={80} />
+      <Field label="Broj na dresu (neobavezno)" value={nr} onChangeText={setNr} keyboardType="number-pad" maxLength={2}
+        error={nrOk ? undefined : 'Broj od 1 do 99.'} />
+      <View style={s.row}>
+        <View style={{ flex: 1 }}><Btn title="Spremi" busy={busy} disabled={name.trim().length < 2 || !nrOk}
+          onPress={() => onSave({ name: name.trim(), shirtNumber: nr.trim() === '' ? null : Number(nr) })} /></View>
+        <View style={{ flex: 1 }}><Btn kind="ghost" title="Odustani" onPress={onCancel} /></View>
+      </View>
     </View>
   );
 }
