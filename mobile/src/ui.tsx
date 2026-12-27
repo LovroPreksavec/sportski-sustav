@@ -1,5 +1,5 @@
 import {
-  ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -58,6 +58,60 @@ export function Screen({ children, scroll = true, pad = true }: { children: Reac
         {children}
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/**
+ * Skočni prozor s dna ekrana za kratke obrasce (gol, igrač, prijava…).
+ *
+ * Obrazac umetnut u dugi popis pojavi se izvan vidnog polja, a ekran ili ostane gdje je bio ili
+ * skoči. Ovdje ekran ispod ostaje na mjestu, a prozor je uvijek pred očima. Zatvara se na X,
+ * dodirom izvan prozora ili tipkom Natrag. Dok je prozor zatvoren, sadržaj se ne crta, pa se
+ * obrazac pri svakom otvaranju puni iznova.
+ */
+export function Sheet({ visible, title, subtitle, onClose, children }: {
+  visible: boolean; title: string; subtitle?: string; onClose: () => void; children: ReactNode;
+}) {
+  const { p } = useTheme();
+  const insets = useSafeAreaInsets();
+  const kb = useKeyboardAwareScroll();
+  const rise = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible) return;
+    rise.setValue(0);
+    Animated.timing(rise, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+  }, [visible, rise]);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}
+      statusBarTranslucent navigationBarTranslucent>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)' }]} onPress={onClose}
+          accessibilityRole="button" accessibilityLabel="Zatvori" />
+        <Animated.View style={{
+          maxHeight: '88%', backgroundColor: p.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20,
+          paddingTop: 8, paddingBottom: insets.bottom, marginTop: insets.top,
+          transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [320, 0] }) }],
+        }}>
+          <View style={{ alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: p.border }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: p.text, fontSize: 18, fontWeight: '800' }}>{title}</Text>
+              {!!subtitle && <Text style={{ color: p.muted, fontSize: 13 }}>{subtitle}</Text>}
+            </View>
+            <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Zatvori"
+              style={{ padding: 6, borderRadius: 999, backgroundColor: p.surface2 }}>
+              <Icon name="close" size={20} color={p.muted} />
+            </Pressable>
+          </View>
+          <ScrollView {...kb} contentContainerStyle={{ padding: 16, paddingTop: 6, gap: 10 }}
+            keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
