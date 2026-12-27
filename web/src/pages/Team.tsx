@@ -98,18 +98,24 @@ export default function Team() {
 
       <div className="card">
         <h2>Sastav</h2>
-        {t.canManage && <p className="small muted">Pozicija i prva postava mijenjaju se povlačenjem na terenu; ovdje se uređuju ime i broj na dresu.</p>}
+        {t.canManage && <p className="small muted">Pozicija i prva postava mijenjaju se povlačenjem na terenu; ovdje se uređuju ime i broj na dresu (olovka) i uklanja igrač.</p>}
         {!t.players.length ? <Empty>Sastav je prazan.</Empty> : (
-          <div className="table-wrap"><table>
-            <thead><tr><th className="num">Br.</th><th>Igrač</th><th>Pozicija</th>{t.canManage && <th></th>}</tr></thead>
-            <tbody>
-              {t.players.map((p) => (
-                // Ključ uključuje podatke: nakon spremanja (ili odbijene izmjene) polja se vrate na stanje s poslužitelja.
-                <PlayerRow key={`${p.id}:${p.name}:${p.shirtNumber ?? ''}`} teamId={t.id} player={p} canManage={t.canManage}
-                  onChange={(body) => run(() => patch(`/teams/${t.id}/players/${p.id}`, body))}
-                  onRemove={() => { if (confirm(`Ukloniti igrača "${p.name}"?`)) void run(() => del(`/teams/${t.id}/players/${p.id}`)); }} />
+          <div className="table-wrap"><table className="roster">
+            {/* Istim redom kao na terenu: napad, vezni red, obrana, vratar, pa klupa. */}
+            {[...PITCH_LINES.map((pos) => ({ key: pos, title: POSITION_LABEL[pos], list: t.players.filter((p) => p.starter && p.position === pos) })),
+              { key: 'BENCH', title: 'Klupa', list: t.players.filter((p) => !p.starter) }]
+              .filter((g) => g.list.length > 0)
+              .map((g) => (
+                <tbody key={g.key}>
+                  <tr className="roster-group"><th colSpan={t.canManage ? 3 : 2}>{g.title} <span className="muted">{g.list.length}</span></th></tr>
+                  {g.list.map((p) => (
+                    // Ključ uključuje podatke: nakon spremanja (ili odbijene izmjene) polja se vrate na stanje s poslužitelja.
+                    <PlayerRow key={`${p.id}:${p.name}:${p.shirtNumber ?? ''}`} player={p} canManage={t.canManage}
+                      onChange={(body) => run(() => patch(`/teams/${t.id}/players/${p.id}`, body))}
+                      onRemove={() => { if (confirm(`Ukloniti igrača "${p.name}"?`)) void run(() => del(`/teams/${t.id}/players/${p.id}`)); }} />
+                  ))}
+                </tbody>
               ))}
-            </tbody>
           </table></div>
         )}
         {t.canManage && (
@@ -131,7 +137,7 @@ export default function Team() {
               <button className="primary">Dodaj igrača</button>
             </form>
             <p className="small muted">
-              Igrači na klupi se ne broje u formaciju. Poveznica uz ime otvara statistiku igrača (golovi i asistencije) kroz godine.
+              Igrači na klupi se ne broje u formaciju. Ime igrača otvara njegovu statistiku (golovi i asistencije) kroz godine.
             </p>
             <QuickLineup team={t} onSaved={team.reload} onError={setError} />
           </>
@@ -141,44 +147,69 @@ export default function Team() {
   );
 }
 
-/** Redak sastava: samo podaci igrača (ime, broj). Pozicija se mijenja povlačenjem na terenu. */
+/**
+ * Redak sastava: broj na dresu, ime (otvara statistiku) i, za voditelja ekipe, gumbi Uredi i Ukloni.
+ * Pozicija se ne mijenja ovdje nego povlačenjem na terenu; na klupi se uz ime vidi i pozicija.
+ */
 function PlayerRow({ player, canManage, onChange, onRemove }: {
-  teamId: string; player: Player; canManage: boolean;
+  player: Player; canManage: boolean;
   onChange: (body: Record<string, unknown>) => void; onRemove: () => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const [name, setName] = useState(player.name);
   const [nr, setNr] = useState(player.shirtNumber?.toString() ?? '');
-  const role = <span className="small">{POSITION_LABEL[player.position]} {player.starter ? '' : <span className="badge">klupa</span>}</span>;
-  if (!canManage) {
+
+  if (editing) {
+    const nrValue = nr === '' ? null : Number(nr);
+    const valid = name.trim().length >= 2 && (nrValue === null || (Number.isInteger(nrValue) && nrValue >= 1 && nrValue <= 99));
+    const cancel = () => { setName(player.name); setNr(player.shirtNumber?.toString() ?? ''); setEditing(false); };
+    const save = () => {
+      if (!valid) return;
+      const body: Record<string, unknown> = {};
+      if (name.trim() !== player.name) body.name = name.trim();
+      if (nrValue !== player.shirtNumber) body.shirtNumber = nrValue;
+      if (Object.keys(body).length) onChange(body);
+      setEditing(false);
+    };
+    const keys = (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') { e.preventDefault(); save(); }
+      if (e.key === 'Escape') cancel();
+    };
     return (
-      <tr>
-        <td className="num">{player.shirtNumber ?? '—'}</td>
-        <td><Link to={`/igraci/${player.id}`} title="Statistika kroz godine"><strong>{player.name}</strong></Link></td>
-        <td>{role}</td>
+      <tr className="editing">
+        <td className="shirt-cell">
+          <input type="number" min={1} max={99} value={nr} className="shirt-input" placeholder="br."
+            aria-label={`Broj na dresu – ${player.name}`} onChange={(e) => setNr(e.target.value)} onKeyDown={keys} />
+        </td>
+        <td>
+          <input value={name} minLength={2} maxLength={80} autoFocus aria-label={`Ime – ${player.name}`}
+            onChange={(e) => setName(e.target.value)} onKeyDown={keys} />
+        </td>
+        <td className="row-actions">
+          <button className="primary sm" disabled={!valid} onClick={save}>Spremi</button>
+          <button className="sm" onClick={cancel}>Odustani</button>
+        </td>
       </tr>
     );
   }
-  // Sprema se kad polje izgubi fokus (ili na Enter), i samo ako se nešto promijenilo.
-  const saveName = () => { const v = name.trim(); if (v.length >= 2 && v !== player.name) onChange({ name: v }); else setName(player.name); };
-  const saveNr = () => {
-    const v = nr === '' ? null : Number(nr);
-    if (v !== player.shirtNumber && (v === null || (Number.isInteger(v) && v >= 1 && v <= 99))) onChange({ shirtNumber: v });
-    else setNr(player.shirtNumber?.toString() ?? '');
-  };
-  const enter = (e: KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && e.currentTarget.blur();
+
   return (
     <tr>
-      <td className="num"><input type="number" min={1} max={99} value={nr} style={{ width: 70 }} aria-label={`Broj na dresu – ${player.name}`}
-        onChange={(e) => setNr(e.target.value)} onBlur={saveNr} onKeyDown={enter} /></td>
-      <td>
-        <div className="row" style={{ gap: '.4rem', flexWrap: 'nowrap' }}>
-          <input value={name} minLength={2} maxLength={80} aria-label={`Ime – ${player.name}`}
-            onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={enter} />
-          <Link to={`/igraci/${player.id}`} title="Statistika kroz godine" aria-label={`Statistika – ${player.name}`}><Icon name="chart" size={16} /></Link>
-        </div>
+      <td className="shirt-cell"><span className={`shirt${player.shirtNumber === null ? ' empty' : ''}`}>{player.shirtNumber ?? '–'}</span></td>
+      <td className="roster-name">
+        <Link to={`/igraci/${player.id}`} title="Statistika kroz godine">{player.name}</Link>
+        {!player.starter && <span className="small muted"> · {POSITION_LABEL[player.position]}</span>}
       </td>
-      <td>{role}</td>
-      <td><button className="danger sm" onClick={onRemove}>Ukloni</button></td>
+      {canManage && (
+        <td className="row-actions">
+          <button className="sm ghost-icon" title="Uredi ime i broj" aria-label={`Uredi – ${player.name}`} onClick={() => setEditing(true)}>
+            <Icon name="edit" size={16} />
+          </button>
+          <button className="sm ghost-icon danger" title="Ukloni iz sastava" aria-label={`Ukloni – ${player.name}`} onClick={onRemove}>
+            <Icon name="trash" size={16} />
+          </button>
+        </td>
+      )}
     </tr>
   );
 }
