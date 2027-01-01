@@ -5,7 +5,7 @@ Monorepo s tri dijela:
 | Mapa | Što je | Tehnologija |
 |---|---|---|
 | `backend/` | REST API | Node.js 22, Express 5, TypeScript, **PostgreSQL**, zod, JWT |
-| `web/` | Administracija (hamburger izbornik, 5 tema) | React 19 + TypeScript + Vite |
+| `web/` | Administracija (hamburger izbornik, 5 tema + vlastita glavna i sporedna boja) | React 19 + TypeScript + Vite |
 | `mobile/` | Check-in QR, rezultati uživo/offline, prijava štete, push | React Native (Expo SDK 58) + TypeScript |
 
 ## Zašto PostgreSQL
@@ -326,7 +326,7 @@ Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalj
 | **Prijava prihvaćena / nije prihvaćena** | prijavitelj ekipe |
 
 Podsjetnik se za isti termin šalje samo jednom (tablica `sent_notifications`); pomakne li se termin,
-stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke, mobitel → Profil).
+stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke → Obavijesti, mobitel → Profil).
 Šalje se samo na **potvrđene** adrese.
 
 | Varijabla | Zadano | Opis |
@@ -339,7 +339,15 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 Sve što ide pushom sprema se i u aplikaciji (tablica `notifications`), pa se može pročitati i na webu i kad push
 nije stigao. Zvonce je u gornjoj traci weba i u zaglavlju mobilne aplikacije, sa značkom nepročitanih. Dodir na
 obavijest vodi na turnir, utakmicu ili opremu, a označava je pročitanom. Isto radi i dodir na push obavijest.
+Na webu se nova obavijest pojavi i kao skočna poruka u gornjem desnom kutu (provjera svakih 15 s dok je kartica
+preglednika vidljiva; poruka nestaje nakon 8 s ili prema Postavkama, a obavijest ostaje nepročitana u zvoncu).
 Obavijesti starije od 90 dana brišu se same.
+
+## Postavke (web)
+Kartice *Izgled*, *Rad aplikacije*, *Obavijesti* i *Račun*. Tema, vlastite boje i sve iz `web/src/prefs.ts`
+(tekst, razmaci, početna stranica, sati kalendara, početne vrijednosti za *Igraj*, skočne poruke…) pamte se
+na uređaju u `localStorage`; email obavijesti vrijede za cijeli račun. Nova postavka dodaje se u `DEFAULTS`
+(i `CHOICES` ako se bira s popisa), a neispravna spremljena vrijednost zamjenjuje se zadanom.
 
 ## Utakmice izvan turnira (Igraj)
 Na webu *Igraj – pozivi na utakmicu*, na mobitelu kartica **Igraj**. Bilo koji korisnik napravi utakmicu
