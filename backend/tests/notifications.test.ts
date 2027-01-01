@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { migrate } from '../src/migrate.js';
@@ -26,6 +26,17 @@ async function register(email: string, name: string) {
   return v.body as { token: string; user: { id: string } };
 }
 
+/**
+ * Poslužitelj obavijest sprema tek nakon odgovora (da ga ne usporava), pa odmah poslije zahtjeva
+ * možda još nije u bazi. Čeka dok najnovija ne bude očekivane vrste i vraća cijeli popis.
+ */
+const bellWith = (token: string, kind: string) => vi.waitFor(async () => {
+  const r = await api('get', '/notifications', token);
+  expect(r.status).toBe(200);
+  expect(r.body.items[0]?.kind).toBe(kind);
+  return r.body;
+}, { timeout: 5000, interval: 25 });
+
 let owner = '', ivo = '';
 let leagueId = '';
 
@@ -45,15 +56,14 @@ describe('zvonce', () => {
   it('prijava ekipe stiže voditelju turnira, a odluka prijavitelju', async () => {
     const a = await api('post', '/applications', ivo).send({ leagueId, teamName: 'Ivini Orlovi' });
     expect(a.status).toBe(201);
-    const n = await api('get', '/notifications', owner);
-    expect(n.status).toBe(200);
-    expect(n.body.unread).toBe(1);
-    expect(n.body.items[0]).toMatchObject({ kind: 'application', link: `/lige/${leagueId}`, read: false });
+    const n = await bellWith(owner, 'application');
+    expect(n.unread).toBe(1);
+    expect(n.items[0]).toMatchObject({ link: `/lige/${leagueId}`, read: false });
     expect((await api('get', '/notifications?count=1', owner)).body).toEqual({ unread: 1 });
 
     expect((await api('post', `/applications/${a.body.id}/approve`, owner).send({})).status).toBe(200);
-    const mine = await api('get', '/notifications', ivo);
-    expect(mine.body.items[0]).toMatchObject({ kind: 'application_decision', title: 'Prijava je prihvaćena' });
+    const mine = await bellWith(ivo, 'application_decision');
+    expect(mine.items[0]).toMatchObject({ title: 'Prijava je prihvaćena' });
   });
 
   it('označavanje pročitanim: pojedinačno ili sve, i samo vlastite', async () => {
