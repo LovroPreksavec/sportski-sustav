@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { get, post, put, type Availability, type Game, type GameLists } from '../api';
 import { Empty, ErrorBox, Loading, Modal } from '../components/ui';
 import { Icon } from '../components/Icon';
+import { getPrefs } from '../prefs';
 import { fmtDateTime, fromLocalInput, toLocalInput, useLoad } from '../util';
 import { RADII, locate } from '../games';
 
@@ -32,7 +33,7 @@ export function GameCard({ g }: { g: Game }) {
 }
 
 function AvailabilityCard({ a, onChange }: { a: Availability; onChange: (a: Availability) => void }) {
-  const [hours, setHours] = useState(3);
+  const [hours, setHours] = useState(() => getPrefs().availableHours);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const on = !!a.availableUntil;
@@ -86,10 +87,12 @@ function AvailabilityCard({ a, onChange }: { a: Availability; onChange: (a: Avai
 const nextHour = () => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); return d.toISOString(); };
 
 export function GameForm({ game, onClose, onSaved }: { game?: Game; onClose: () => void; onSaved: (g: Game) => void }) {
+  const prefs = getPrefs();
+  const sport = prefs.gameSport.trim() || 'nogomet';
   const [f, setF] = useState({
-    title: game?.title ?? 'Mali nogomet', sport: game?.sport ?? 'nogomet',
-    startsAt: toLocalInput(game?.startsAt ?? nextHour()), durationMin: game?.durationMin ?? 90,
-    place: game?.place ?? '', playersNeeded: game?.playersNeeded ?? 4, note: game?.note ?? '',
+    title: game?.title ?? (sport === 'nogomet' ? 'Mali nogomet' : sport[0].toUpperCase() + sport.slice(1)), sport: game?.sport ?? sport,
+    startsAt: toLocalInput(game?.startsAt ?? nextHour()), durationMin: game?.durationMin ?? prefs.gameMinutes,
+    place: game?.place ?? '', playersNeeded: game?.playersNeeded ?? prefs.gamePlayers, note: game?.note ?? '',
     openNearby: game?.openNearby ?? true,
   });
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
@@ -145,7 +148,7 @@ export function GameForm({ game, onClose, onSaved }: { game?: Game; onClose: () 
 
 export default function Games() {
   const nav = useNavigate();
-  const [radius, setRadius] = useState(10);
+  const [radius, setRadius] = useState(() => getPrefs().gameRadius);
   const lists = useLoad(() => get<GameLists>(`/games?radius=${radius}`), [radius], 60_000);
   const avail = useLoad(() => get<Availability>('/availability'), []);
   const [availability, setAvailability] = useState<Availability | null>(null);

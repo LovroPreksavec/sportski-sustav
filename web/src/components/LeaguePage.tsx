@@ -3,6 +3,7 @@ import { del, get, imageSrc, put, uploadImage, type League, type LeagueImage, ty
 import { mapLinks } from '../maps';
 import { ErrorBox, Modal } from './ui';
 import { Icon } from './Icon';
+import { MapButtons } from './MapButtons';
 import RichText from './RichText';
 
 const MAX_MD = 20000;
@@ -27,8 +28,7 @@ export function LocationCard({ name, url }: { name: string; url?: string | null 
           <Icon name="pin" /> <div><div className="small muted">Lokacija</div><strong>{name}</strong></div>
         </div>
         <div className="row" style={{ gap: '.4rem' }}>
-          <a className="btn sm" href={url || links.google} target="_blank" rel="noopener noreferrer">Google Maps</a>
-          <a className="btn sm" href={links.apple} target="_blank" rel="noopener noreferrer">Apple Karte</a>
+          <MapButtons place={name} url={url} />
           <button className="sm" onClick={() => setMap((m) => !m)} aria-expanded={map}>{map ? 'Sakrij kartu' : 'Prikaži kartu'}</button>
         </div>
       </div>
