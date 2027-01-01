@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { get, post, type Game as GameT, type Person } from '../api';
 import { ErrorBox, Loading } from '../components/ui';
 import { Icon } from '../components/Icon';
-import { mapLinks } from '../maps';
+import { MapButtons } from '../components/MapButtons';
 import { fmtDateTime, useLoad } from '../util';
 import { GameForm } from './Games';
 import { RADII } from '../games';
@@ -27,7 +27,6 @@ export default function Game() {
   if (!game.data) return <ErrorBox msg={game.error || 'Utakmica ne postoji ili ti nije dostupna.'} />;
   const g = game.data;
   const closed = g.status === 'cancelled' || g.ended;
-  const maps = mapLinks(g.place);
 
   async function run(fn: () => Promise<unknown>, done?: string) {
     setBusy(true); setError(''); setMsg('');
@@ -62,8 +61,7 @@ export default function Game() {
         <div className="row between">
           <span><Icon name="pin" size={16} /> {g.place}{g.distanceKm !== null ? <span className="muted"> · ~{g.distanceKm} km od tebe</span> : null}</span>
           <span className="row" style={{ gap: '.4rem' }}>
-            <a className="btn sm" href={maps.google} target="_blank" rel="noopener noreferrer">Google Maps</a>
-            <a className="btn sm" href={maps.apple} target="_blank" rel="noopener noreferrer">Apple Karte</a>
+            <MapButtons place={g.place} />
           </span>
         </div>
         {g.note && <div className="small">{g.note}</div>}

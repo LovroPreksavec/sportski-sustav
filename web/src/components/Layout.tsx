@@ -2,21 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth';
 import { useTheme, THEMES } from '../theme';
-import type { Role } from '../api';
-import { Brand, Icon, type IconName } from './Icon';
+import { navFor } from '../nav';
+import { appStarted } from '../start';
+import { Brand, Icon } from './Icon';
 import Bell from './Bell';
-
-const NAV: { to: string; label: string; ico: IconName; roles?: Role[] }[] = [
-  { to: '/', label: 'Početna', ico: 'home' },
-  { to: '/termini', label: 'Termini i rezervacije', ico: 'calendar' },
-  { to: '/lige', label: 'Lige i tablice', ico: 'trophy' },
-  { to: '/igre', label: 'Igraj – pozivi na utakmicu', ico: 'ball' },
-  { to: '/ekipe', label: 'Ekipe i sastavi', ico: 'users' },
-  { to: '/tereni', label: 'Tereni i QR kodovi', ico: 'pin', roles: ['organizer'] },
-  { to: '/oprema', label: 'Oprema i oštećenja', ico: 'toolbox' },
-  { to: '/korisnici', label: 'Korisnici i uloge', ico: 'key', roles: ['organizer'] },
-  { to: '/postavke', label: 'Postavke i izgled', ico: 'palette' },
-];
 
 export default function Layout() {
   const { user, logout } = useAuth();
@@ -25,6 +14,7 @@ export default function Layout() {
   const loc = useLocation();
   const btn = useRef<HTMLButtonElement>(null);
 
+  useEffect(() => { appStarted.current = true; return () => { appStarted.current = false; }; }, []);   // odjava vraća na početak
   useEffect(() => setOpen(false), [loc.pathname]);             // zatvori izbornik nakon navigacije
   useEffect(() => {
     if (!open) return;
@@ -33,7 +23,7 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const links = NAV.filter((n) => !n.roles || (user && (user.role === 'organizer' || n.roles.includes(user.role))));
+  const links = navFor(user?.role);
   const current = links.find((l) => l.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(l.to));
 
   return (

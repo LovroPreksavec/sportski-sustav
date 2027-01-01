@@ -10,6 +10,7 @@ import {
   FORMAT_HINT, FORMAT_LABEL, VISIBILITY_HINT, VISIBILITY_LABEL,
   fmtDateTime, fmtMoney, fmtTime, fromLocalInput, hasPage, seasonLabel, sideName, teamFormat, toLocalInput, useLoad,
 } from '../util';
+import { usePrefs } from '../prefs';
 import { Icon } from '../components/Icon';
 import ApplyTeam from '../components/ApplyTeam';
 import Applications from '../components/Applications';
@@ -32,6 +33,7 @@ export default function LeagueDetail() {
   useEffect(() => { if (shared) setShareToken(shared); }, [shared]);
   // Bez odabira se otvara prva kartica (O turniru, kad stranica ima sadržaj).
   const [tab, setTab] = useState<Tab | null>(null);
+  const { leagueTab } = usePrefs();
   const [applying, setApplying] = useState(false);
   const league = useLoad(() => get<League>(`/leagues/${id}`), [id, shared]);
   if (league.loading) return <Loading />;
@@ -52,8 +54,8 @@ export default function LeagueDetail() {
     ...(org ? [['prijave', 'Prijave'], ['ekipe', 'Ekipe'], ['raspored', 'Raspored'], ['kotizacija', 'Kotizacija'], ['problemi', 'Konflikti']] as [Tab, string][] : []),
     // Voditelj praznu stranicu nalazi na kraju, da je može ispuniti.
     ...(!page && org ? [['o-turniru', 'Stranica turnira']] as [Tab, string][] : [])];
-  // Eliminacija nema tablicu, pa se kreće od ždrijeba.
-  const current: Tab = tab && tabs.some(([t]) => t === tab) ? tab : tabs[0][0];
+  // Redom: odabrana kartica, ona iz Postavki, pa prva (eliminacija nema tablicu i kreće od ždrijeba).
+  const current: Tab = [tab, leagueTab].map((want) => tabs.find(([t]) => t === want)?.[0]).find(Boolean) ?? tabs[0][0];
 
   async function remove() {
     if (!confirm(`Obrisati ligu "${l.name}" i sve njezine utakmice?`)) return;
