@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getPrefs } from './prefs';
+
+/** Razmak automatskog osvježavanja; uz štednju podataka četiri puta rjeđe. */
+export const pollEvery = (ms: number) => ms * (getPrefs().dataSaver ? 4 : 1);
 
 export const fmtDateTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('hr-HR', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -81,7 +85,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], pollMs?: 
     setLoading(true);
     run();
     if (!pollMs) return;
-    const t = setInterval(run, pollMs);
+    const t = setInterval(run, pollEvery(pollMs));
     return () => clearInterval(t);
   }, [run, pollMs]);
   return { data, error, loading, reload: run, setData };
@@ -147,3 +151,7 @@ export function fmtMoney(amount: number, currency = 'EUR') {
   try { return new Intl.NumberFormat('hr-HR', { style: 'currency', currency }).format(amount); }
   catch { return `${amount.toFixed(2)} ${currency}`; }
 }
+
+/** Ima li turnir išta na stranici (opis, lokaciju ili naslovnu sliku). */
+export const hasPage = (l: { page_md?: string | null; location_name?: string | null; cover_image_id?: string | null }) =>
+  !!(l.page_md?.trim() || l.location_name || l.cover_image_id);

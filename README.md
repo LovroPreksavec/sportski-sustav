@@ -5,7 +5,7 @@ Monorepo s tri dijela:
 | Mapa | Što je | Tehnologija |
 |---|---|---|
 | `backend/` | REST API | Node.js 22, Express 5, TypeScript, **PostgreSQL**, zod, JWT |
-| `web/` | Administracija (hamburger izbornik, 5 tema) | React 19 + TypeScript + Vite |
+| `web/` | Administracija (hamburger izbornik, 5 tema + vlastita glavna i sporedna boja) | React 19 + TypeScript + Vite |
 | `mobile/` | Check-in QR, rezultati uživo/offline, prijava štete, push | React Native (Expo SDK 58) + TypeScript |
 
 ## Zašto PostgreSQL
@@ -166,6 +166,25 @@ iščitati tko što organizira. Na privatni turnir se ne može ni prijaviti ekip
 Voditelj u kartici *Ekipe* kopira poveznicu ili **izda novu** (čime stara prestaje vrijediti). Token vidi samo
 voditelj – dijeljeni odgovor ga ne sadrži.
 
+### Stranica turnira
+Voditelj turnira na webu otvara *Stranica turnira → Uredi stranicu* i dobiva uređivač s **pretpregledom uživo**
+(na širokom ekranu uz tekst, na uskom kao zasebna kartica). Svi koji otvore turnir to vide u kartici **O turniru**,
+na webu i mobitelu:
+
+- **Opis** u ograničenom Markdownu: `# naslov`, `**podebljano**`, `*nakošeno*`, `[tekst](https://…)`, `- popis`,
+  `1. popis`, `> napomena`, `---` i slike u vlastitom retku (više slika zaredom = galerija). Alatna traka umeće
+  oznake, pa ih ne treba pamtiti.
+- **Lokacija**: adresa ili naziv mjesta, uz neobaveznu točnu poveznicu (npr. podijeljenu iz Google Maps).
+  Stranica nudi gumbe *Google Maps* i *Apple Karte*, a web i ugrađenu kartu koja se učitava tek na klik.
+- **Naslovna slika** iznad imena turnira i **slike u opisu**: PNG, JPEG, WebP ili GIF, do 3 MB, najviše 40 po turniru.
+
+Opis se crta iz vlastitog parsera (`web/src/markdown.ts`, ista datoteka u `mobile/src/`), a ne kao HTML, pa ni
+zlonamjeran tekst ne može podmetnuti skriptu. Poveznice smiju voditi samo na `https://`, `http://`, `mailto:` i
+`tel:`, a slike samo s vlastitog poslužitelja (tuđa slika postaje poveznica, jer bi mogla pratiti posjetitelje).
+Vrsta slike provjerava se iz sadržaja datoteke, ne iz zaglavlja. Slike su na `/api/images/<uuid>` bez prijave,
+jer oznaka `<img>` ne šalje token. Adresa je slučajan uuid koji se ne može pogoditi. Za privatni turnir to znači
+da sliku vidi svatko tko dobije njezinu adresu.
+
 ## Kotizacija (opcionalno)
 Pri stvaranju lige/turnira organizator može uključiti **kotizaciju** (iznos po ekipi, valuta i čemu služi).
 Po defaultu je **isključena** – školska i besplatna natjecanja je ne vide nigdje u sučelju. Klupski i ulični
@@ -307,7 +326,7 @@ Push obavijest vidi samo tko ima instaliranu mobilnu aplikaciju, pa sustav šalj
 | **Prijava prihvaćena / nije prihvaćena** | prijavitelj ekipe |
 
 Podsjetnik se za isti termin šalje samo jednom (tablica `sent_notifications`); pomakne li se termin,
-stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke, mobitel → Profil).
+stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke → Obavijesti, mobitel → Profil).
 Šalje se samo na **potvrđene** adrese.
 
 | Varijabla | Zadano | Opis |
@@ -315,6 +334,41 @@ stiže novi. Svaki korisnik može isključiti email obavijesti (web → Postavke
 | `REMINDER_HOURS` | 24 | koliko sati prije utakmice ide podsjetnik |
 | `REMINDER_INTERVAL_MIN` | 15 | koliko često radnik provjerava |
 | `REMINDERS` | – | `off` isključuje podsjetnike |
+
+### Zvonce u aplikaciji
+Sve što ide pushom sprema se i u aplikaciji (tablica `notifications`), pa se može pročitati i na webu i kad push
+nije stigao. Zvonce je u gornjoj traci weba i u zaglavlju mobilne aplikacije, sa značkom nepročitanih. Dodir na
+obavijest vodi na turnir, utakmicu ili opremu, a označava je pročitanom. Isto radi i dodir na push obavijest.
+Na webu se nova obavijest pojavi i kao skočna poruka u gornjem desnom kutu (provjera svakih 15 s dok je kartica
+preglednika vidljiva; poruka nestaje nakon 8 s ili prema Postavkama, a obavijest ostaje nepročitana u zvoncu).
+Obavijesti starije od 90 dana brišu se same.
+
+## Postavke (web)
+Kartice *Izgled*, *Rad aplikacije*, *Obavijesti* i *Račun*. Tema, vlastite boje i sve iz `web/src/prefs.ts`
+(tekst, razmaci, početna stranica, sati kalendara, početne vrijednosti za *Igraj*, skočne poruke…) pamte se
+na uređaju u `localStorage`; email obavijesti vrijede za cijeli račun. Nova postavka dodaje se u `DEFAULTS`
+(i `CHOICES` ako se bira s popisa), a neispravna spremljena vrijednost zamjenjuje se zadanom.
+
+## Utakmice izvan turnira (Igraj)
+Na webu *Igraj – pozivi na utakmicu*, na mobitelu kartica **Igraj**. Bilo koji korisnik napravi utakmicu
+(vrijeme, mjesto, koliko igrača treba) i zove igrače na tri načina:
+
+| Način | Tko prima poziv |
+|---|---|
+| **Po imenu** | korisnik kojeg pronađeš pretragom; pronaći se mogu samo oni koji su uključili *Mogu me pronaći po imenu* |
+| **U okolici** | igrači koji su se označili *Dostupan sam sada*, u krugu od 2, 5, 10 ili 25 km od mjesta utakmice, najbliži prvi |
+| **Poveznicom** | bilo tko (WhatsApp, SMS…); s poveznicom se vidi i zatvorena utakmica i javlja se jednim klikom |
+
+**Otvorena** utakmica (zadano) vidljiva je dostupnim igračima u okolici, pa se mogu i sami javiti. Kad se
+popune sva mjesta, sljedeći se ne može javiti, ni kad se dvojica jave istodobno. Pozivi, odgovori, promjene
+i otkazivanje stižu u zvonce i pushom.
+
+**Privatnost lokacije.** Dostupnost traži lokaciju uređaja, a sprema se **zaokružena na 0,01° (oko 1 km)**.
+Drugima se nikad ne vraća, nego samo približna udaljenost (*~3 km*). Dostupnost sama istječe nakon odabranog
+vremena (najviše 12 sati), a *Više nisam dostupan* odmah briše lokaciju. Brisanje računa briše i nju.
+
+**Zaštita od spama.** Najviše 10 novih utakmica dnevno po korisniku i 60 pozvanih po utakmici. Poziv u okolici
+šalje se najviše 3 puta po utakmici, svaki put do 30 igrača, a isti igrač ne dobiva isti poziv dvaput.
 
 ## Uloge
 Novi račun dobiva ulogu **Korisnik** – to je zadana uloga i ništa ne može pokvariti; ostale dodjeljuje organizator.

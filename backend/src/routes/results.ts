@@ -5,7 +5,7 @@ import { pool, tx } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, type AuthUser } from '../lib/auth.js';
 import { randomUUID } from 'node:crypto';
-import { notifyFreedSlot, pushToUsers } from '../lib/notify.js';
+import { notifyFreedSlot, notifyUsers } from '../lib/notify.js';
 import { advanceWinners, maybeSeedKnockout } from '../lib/tournament.js';
 import { recordFinish, recordHalf, recordKickoff, type FreedSlot, type Half } from '../lib/match-clock.js';
 import { scoreFromEvents } from '../lib/events.js';
@@ -91,7 +91,7 @@ function afterResult(matchId: string, r: { teamIds?: string[]; freed?: FreedSlot
 async function notifyFinished(matchId: string, teamIds: string[]) {
   const { rows } = await pool.query(
     `SELECT COALESCE(h.name, 'nepoznata ekipa') AS h, COALESCE(a.name, 'nepoznata ekipa') AS a,
-            m.home_score, m.away_score,
+            m.home_score, m.away_score, m.league_id,
             (SELECT array_agg(captain_id) FROM teams WHERE id = ANY($2) AND captain_id IS NOT NULL) AS captains
        FROM matches m
        LEFT JOIN teams h ON h.id = m.home_team_id
@@ -99,7 +99,12 @@ async function notifyFinished(matchId: string, teamIds: string[]) {
       WHERE m.id = $1`,
     [matchId, teamIds]);
   const r = rows[0];
-  if (r?.captains?.length) await pushToUsers(r.captains, 'Konačni rezultat', `${r.h} ${r.home_score} : ${r.away_score} ${r.a}`, { type: 'result', matchId });
+  if (r?.captains?.length) {
+    await notifyUsers(r.captains, {
+      kind: 'result', title: 'Konačni rezultat', body: `${r.h} ${r.home_score} : ${r.away_score} ${r.a}`,
+      link: `/lige/${r.league_id}`, data: { matchId },
+    });
+  }
 }
 
 results.post('/matches/:id/result', ...resultEntry, wrap(async (req, res) => {

@@ -7,11 +7,12 @@ import {
 } from '../api';
 import { useTheme } from '../theme';
 import { LiveTag } from '../clock';
-import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, T, s } from '../ui';
+import { Banner, Btn, Card, Chip, Empty, Field, fmt, H1, Muted, Sheet, T, s } from '../ui';
 import { Icon } from '../icons';
+import { About, Cover } from '../richtext';
 import { FORMAT_LABEL, fmtMoney, LEAGUE_STATUS, VISIBILITY_LABEL } from './LeaguesScreen';
 
-type Tab = 'table' | 'bracket' | 'schedule' | 'scorers' | 'teams';
+type Tab = 'about' | 'table' | 'bracket' | 'schedule' | 'scorers' | 'teams';
 /** Ime ekipe koja se u eliminaciji još ne zna: umjesto imena stoji odakle stiže. */
 const sideName = (name: string | null, seed: number | null, role: string | null) =>
   name ?? (seed ? `${seed}. s tablice` : role === 'loser' ? 'gubitnik ranije utakmice' : 'pobjednik ranije utakmice');
@@ -24,7 +25,8 @@ interface LeagueDetail extends League { teams?: { id: string; name: string }[] }
 export default function LeagueScreen({ route, navigation }: any) {
   const { p } = useTheme();
   const [league, setLeague] = useState<LeagueDetail>(route.params.league);
-  const [tab, setTab] = useState<Tab>('table');
+  // Bez odabira: O turniru (ako stranica ima sadržaj), inače tablica ili ždrijeb.
+  const [picked, setTab] = useState<Tab | null>(null);
   const [standings, setStandings] = useState<Standing[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -62,6 +64,8 @@ export default function LeagueScreen({ route, navigation }: any) {
   // Turnir vodi njegov vlasnik; globalni organizator vodi sve.
   const manage = !!league.can_manage;
   const hasBracket = league.format !== 'league';
+  const hasPage = !!(league.page_md?.trim() || league.location_name || league.cover_image_id);
+  const tab: Tab = picked ?? (hasPage ? 'about' : league.format === 'knockout' ? 'bracket' : 'table');
   /** Naziv kola: ligaška faza ima broj, eliminacija ime (Polufinale, Finale…). */
   const roundTitle = (r: number) => {
     const labels = [...new Set(matches.filter((m) => m.round === r).map((m) => m.label).filter(Boolean))];
@@ -71,6 +75,7 @@ export default function LeagueScreen({ route, navigation }: any) {
   return (
     <ScrollView style={{ flex: 1, backgroundColor: p.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 12 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
+      <Cover id={league.cover_image_id} />
       <View>
         <H1>{league.name}</H1>
         <Muted>{league.sport} · sezona {league.season_label ?? league.season} · {LEAGUE_STATUS[league.status]} · format ekipe {format}</Muted>
@@ -114,12 +119,18 @@ export default function LeagueScreen({ route, navigation }: any) {
             : <Btn title="Prijavi ekipu na ovo natjecanje" onPress={() => navigation.navigate('Apply', { league })} />)}
 
       <View style={s.wrap}>
+        {hasPage && <Chip label="O turniru" active={tab === 'about'} onPress={() => setTab('about')} />}
         {league.format !== 'knockout' && <Chip label="Tablica" active={tab === 'table'} onPress={() => setTab('table')} />}
         {hasBracket && <Chip label="Ždrijeb" active={tab === 'bracket'} onPress={() => setTab('bracket')} />}
         <Chip label="Raspored" active={tab === 'schedule'} onPress={() => setTab('schedule')} />
         <Chip label="Strijelci" active={tab === 'scorers'} onPress={() => setTab('scorers')} />
         <Chip label={`Ekipe (${inLeague.length})`} active={tab === 'teams'} onPress={() => setTab('teams')} />
       </View>
+
+      {tab === 'about' && (
+        <About page={league} navigation={navigation}
+          emptyHint={manage ? 'Stranica je prazna. Opis, slike i lokaciju dodaješ na webu (Lige → turnir → Uredi stranicu).' : 'Organizator još nije dodao opis.'} />
+      )}
 
       {tab === 'table' && league.format !== 'knockout' && (
         standings.length === 0 ? <Empty>Natjecanje još nema ekipa.</Empty> : (
@@ -171,7 +182,9 @@ export default function LeagueScreen({ route, navigation }: any) {
         )
       )}
 
-      {!!pens && <PenaltiesCard m={pens} onClose={() => setPens(null)} onSaved={() => { setPens(null); void load(); }} />}
+      <Sheet visible={!!pens} title="Jedanaesterci" subtitle={pens ? `${pens.homeName} – ${pens.awayName}` : undefined} onClose={() => setPens(null)}>
+        {!!pens && <PenaltiesForm m={pens} onClose={() => setPens(null)} onSaved={() => { setPens(null); void load(); }} />}
+      </Sheet>
 
       {tab === 'schedule' && (
         rounds.length === 0 ? <Empty>Raspored još nije objavljen.</Empty> : rounds.map((r) => (
@@ -290,7 +303,7 @@ function BracketCard({ m, manage, navigation, onPens }: {
 }
 
 /** Jedanaesterci: bez njih neriješena utakmica eliminacije nema pobjednika. */
-function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () => void; onSaved: () => void }) {
+function PenaltiesForm({ m, onClose, onSaved }: { m: BracketMatch; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({ home: String(m.homePens ?? 0), away: String(m.awayPens ?? 0) });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -303,9 +316,8 @@ function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () =
     finally { setBusy(false); }
   }
   return (
-    <Card style={{ gap: 10 }}>
-      <T bold>Jedanaesterci</T>
-      <Muted>{m.homeName} – {m.awayName}. Pobjednik odmah prelazi u sljedeće kolo.</Muted>
+    <>
+      <Muted>Pobjednik odmah prelazi u sljedeće kolo.</Muted>
       <Field label={m.homeName ?? 'Domaćin'} value={f.home} keyboardType="number-pad" onChangeText={(home) => setF({ ...f, home })} />
       <Field label={m.awayName ?? 'Gost'} value={f.away} keyboardType="number-pad" onChangeText={(away) => setF({ ...f, away })} />
       {same && <Banner kind="warn" icon="trophy">Jedanaesterci ne mogu završiti neriješeno.</Banner>}
@@ -314,7 +326,7 @@ function PenaltiesCard({ m, onClose, onSaved }: { m: BracketMatch; onClose: () =
         <Btn title="Spremi" onPress={save} busy={busy} disabled={same} style={{ flex: 1 }} />
         <Btn title="Odustani" kind="ghost" onPress={onClose} />
       </View>
-    </Card>
+    </>
   );
 }
 

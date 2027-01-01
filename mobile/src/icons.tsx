@@ -1,5 +1,5 @@
 import { Text, View } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect } from 'react-native-svg';
 import type { ReactNode } from 'react';
 import { useTheme } from './theme';
 
@@ -24,7 +24,13 @@ const PATHS = {
   assist: <><Circle cx="17.5" cy="16.5" r="3.5" /><Path d="M4 6.5c0 6 4.4 9.3 9.8 10" /><Path d="M4 11.5v-5h5" /></>,
   edit: <><Path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4Z" /><Path d="m13.5 6.5 4 4" /></>,
   trash: <><Path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M5.5 6l1 14a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1l1-14" /><Path d="M10 11v6M14 11v6" /></>,
+  share: <><Circle cx="18" cy="5" r="2.5" /><Circle cx="6" cy="12" r="2.5" /><Circle cx="18" cy="19" r="2.5" /><Path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></>,
+  locate: <><Circle cx="12" cy="12" r="7" /><Circle cx="12" cy="12" r="2.5" /><Path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></>,
+  plus: <Path d="M12 5v14M5 12h14" />,
+  users: <><Circle cx="9" cy="8" r="3.5" /><Path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><Path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2a6.5 6.5 0 0 1 3.5 5.8" /></>,
+  calendar: <><Rect x="3" y="4.5" width="18" height="16.5" rx="2" /><Path d="M3 9.5h18M8 2.5v4M16 2.5v4" /></>,
   chart: <><Path d="M4 4v16h16" /><Path d="M8 17v-5M12.5 17V8M17 17v-7" /></>,
+  close: <Path d="M6 6l12 12M18 6 6 18" />,
   // Nova captcha.
   refresh: <><Path d="M20 11.5A8 8 0 1 1 17.7 6" /><Path d="M20 3.5V9h-5.5" /></>,
 } as const;
@@ -41,16 +47,29 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
   );
 }
 
-/** Logo TerenLiga – isti kao na webu (teren odozgo). */
-export function Logo({ size = 36 }: { size?: number }) {
-  const { p } = useTheme();
+/** Logo TerenLiga – isti crtež kao na webu (igrač podiže pehar), stalnih boja. */
+export function Logo({ size = 44 }: { size?: number }) {
+  const gold = '#fbbf24';
   return (
-    <Svg width={size} height={size} viewBox="0 0 32 32">
-      <Rect width="32" height="32" rx="8" fill={p.accent} />
-      <Rect x="5.5" y="8.5" width="21" height="15" rx="2" fill="none" stroke={p.accentText} strokeWidth={1.8} strokeLinejoin="round" />
-      <Path d="M16 8.5v15M5.5 12.5h3v7h-3M26.5 12.5h-3v7h3" fill="none" stroke={p.accentText} strokeWidth={1.8} strokeLinejoin="round" />
-      <Circle cx="16" cy="16" r="3" fill="none" stroke={p.accentText} strokeWidth={1.8} />
-      <Circle cx="16" cy="16" r="1.1" fill={p.accentText} />
+    <Svg width={size} height={size} viewBox="0 0 64 64">
+      <Rect width="64" height="64" rx="15" fill="#2563eb" />
+      <G stroke="#14213d" strokeLinecap="round" strokeLinejoin="round">
+        <Path d="M22 53 13 41 22 27M42 53l9-12-9-14" fill="none" strokeWidth={10} />
+        <Path d="M17 64V54a8 8 0 0 1 8-8h14a8 8 0 0 1 8 8v10Z" fill="#fff" strokeWidth={2.5} />
+        <Path d="M22 53 13 41 22 27M42 53l9-12-9-14" fill="none" stroke="#fff" strokeWidth={5.5} />
+        <Path d="m26.5 48 5.5 8 5.5-8" fill="none" stroke={gold} strokeWidth={2.5} />
+        <Circle cx="32" cy="58.5" r="2.8" fill={gold} strokeWidth={1.5} />
+        <Circle cx="32" cy="41" r="8.5" fill="#a9673f" strokeWidth={2.5} />
+        <Path d="M23.5 39.5C23 34 27 31.8 32 31.8s9 2.2 8.5 7.7c-2-2.8-4.5-3.5-8.5-3.5s-6.5.7-8.5 3.5Z" fill="#14213d" strokeWidth={1} />
+        <Path d="M27.3 40.5q1.3-1.6 2.6 0M34.1 40.5q1.3-1.6 2.6 0" fill="none" strokeWidth={1.3} />
+        <Path d="M28 43h8c0 2.8-1.6 4.3-4 4.3S28 45.8 28 43Z" fill="#fff" strokeWidth={1.2} />
+        <Path d="M21 8c-10-2-9 10 3 10M43 8c10-2 9 10-3 10" fill="none" strokeWidth={6} />
+        <Path d="M21 8c-10-2-9 10 3 10M43 8c10-2 9 10-3 10" fill="none" stroke={gold} strokeWidth={2.5} />
+        <Path d="M19.5 4h25c0 10-3 16-9 18v2h4v4h-15v-4h4v-2c-6-2-9-8-9-18Z" fill={gold} strokeWidth={2.5} />
+        <Path d="M24.5 8c.3 4 1.2 6.5 3 8.5" fill="none" stroke="#fff" strokeWidth={2.2} />
+        <Circle cx="22" cy="27" r="3.3" fill="#a9673f" strokeWidth={2} />
+        <Circle cx="42" cy="27" r="3.3" fill="#a9673f" strokeWidth={2} />
+      </G>
     </Svg>
   );
 }

@@ -26,7 +26,8 @@
     "plugins": [
       "expo-secure-store",
       ["expo-camera", { "cameraPermission": "Kamera je potrebna za skeniranje QR koda terena (check-in)." }],
-      "expo-notifications"
+      "expo-notifications",
+      ["expo-location", { "locationWhenInUsePermission": "Lokacija služi za utakmice u okolici. Sprema se zaokružena na oko 1 km i drugi je ne vide." }]
     ],
     "extra": {
       "eas": { "projectId": "" }

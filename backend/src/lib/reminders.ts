@@ -1,7 +1,7 @@
 import { pool } from '../db.js';
 import { config } from '../config.js';
 import { matchReminderMail } from './mail.js';
-import { emailToUsers, matchDetails, pushToUsers } from './notify.js';
+import { emailToUsers, matchDetails, notifyUsers } from './notify.js';
 
 /**
  * Podsjetnik uoči utakmice. Email stiže i kad korisnik nije u aplikaciji.
@@ -26,9 +26,10 @@ export async function sendDueReminders(hours = config.reminderHours): Promise<nu
     );
     if (n > 0) {
       sent += n;
-      await pushToUsers(
-        [m.homeCaptain, m.awayCaptain, m.refereeId].filter((x): x is string => !!x),
-        'Podsjetnik na utakmicu', `${m.homeName} – ${m.awayName} uskoro počinje.`, { type: 'match_reminder', matchId: m.id });
+      await notifyUsers([m.homeCaptain, m.awayCaptain, m.refereeId], {
+        kind: 'match_reminder', title: 'Podsjetnik na utakmicu', body: `${m.homeName} – ${m.awayName} uskoro počinje.`,
+        link: `/lige/${m.leagueId}`, data: { matchId: m.id },
+      });
     }
   }
   return sent;

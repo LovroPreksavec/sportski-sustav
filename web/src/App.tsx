@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth';
+import { usePrefs } from './prefs';
+import { appStarted } from './start';
 import Layout from './components/Layout';
 import { Loading } from './components/ui';
 import Login from './pages/Login';
@@ -16,6 +18,14 @@ import Users from './pages/Users';
 import Settings from './pages/Settings';
 import VerifyEmail from './pages/VerifyEmail';
 import DeleteAccount from './pages/DeleteAccount';
+import Games from './pages/Games';
+import Game from './pages/Game';
+
+/** Pri otvaranju vodi na stranicu iz Postavki; poslije toga "Početna" uvijek otvara pregled. */
+function Start() {
+  const { startPage } = usePrefs();
+  return !appStarted.current && startPage !== '/' ? <Navigate to={startPage} replace /> : <Dashboard />;
+}
 
 export default function App() {
   const { user, loading } = useAuth();
@@ -28,10 +38,12 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Dashboard />} />
+        <Route index element={<Start />} />
         <Route path="termini" element={<Bookings />} />
         <Route path="lige" element={<Leagues />} />
         <Route path="lige/:id" element={<LeagueDetail />} />
+        <Route path="igre" element={<Games />} />
+        <Route path="igre/:id" element={<Game />} />
         <Route path="oprema" element={<Equipment />} />
         <Route path="postavke" element={<Settings />} />
         <Route path="ekipe" element={<Teams />} />

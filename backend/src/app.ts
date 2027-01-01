@@ -12,14 +12,20 @@ import { players } from './routes/players.js';
 import { applications } from './routes/applications.js';
 import { matchEvents, leagueStats, playerStatsRouter } from './routes/events.js';
 import { results } from './routes/results.js';
+import { leaguePage, images } from './routes/league-page.js';
 import { equipment, damage } from './routes/equipment.js';
+import { notifications } from './routes/notifications.js';
+import { games, availability } from './routes/games.js';
 import { pool } from './db.js';
 
 export function createApp() {
   const app = express();
   if (config.trustProxy) app.set('trust proxy', /^\d+$/.test(config.trustProxy) ? Number(config.trustProxy) : config.trustProxy);
   // upgrade-insecure-requests isključen: inače web poslužen preko http://localhost:4100 ne bi učitao vlastite datoteke.
-  app.use(helmet({ contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } } }));
+  // Karta na stranici turnira je Googleov ugrađeni prikaz (učitava se tek na klik), pa ga okvir smije prikazati.
+  app.use(helmet({ contentSecurityPolicy: { directives: {
+    upgradeInsecureRequests: null, frameSrc: ["'self'", 'https://www.google.com', 'https://maps.google.com'],
+  } } }));
   app.use(cors({ origin: config.corsOrigins }));
   app.use(express.json({ limit: '200kb' }));
 
@@ -39,6 +45,8 @@ export function createApp() {
   api.use('/teams', players);      // /teams/:id (prikaz ekipe), igrači i formacija
   api.use('/leagues', leagues);
   api.use('/leagues', leagueStats);   // /leagues/:id/scorers (strijelci natjecanja)
+  api.use('/leagues', leaguePage);    // /leagues/:id/page i slike stranice turnira
+  api.use('/images', images);         // javne slike stranica turnira
   api.use('/series', series);         // ciklusi natjecanja (izdanja po sezonama)
   api.use('/matches', matches);
   api.use('/matches', matchEvents);   // tijek utakmice: golovi i asistencije
@@ -47,6 +55,9 @@ export function createApp() {
   api.use('/', results);          // /matches/:id/result i /sync/results (sudac)
   api.use('/equipment', equipment);
   api.use('/damage-reports', damage);
+  api.use('/notifications', notifications);   // zvonce
+  api.use('/games', games);                   // utakmice izvan turnira i pozivi
+  api.use('/availability', availability);     // dostupan za igru, pretraga po imenu
   app.use('/api', api);
 
   if (config.webDist) {

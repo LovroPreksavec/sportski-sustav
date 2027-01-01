@@ -127,7 +127,13 @@ export interface League {
   format: LeagueFormat; third_place: boolean; league_matches: number | null; knockout_teams: number | null;
   /** Koliko utakmica ligaške faze još nije odigrano (stiže uz detalje). */
   league_open?: number;
+  /** Stranica turnira (stiže uz detalje): opis u ograničenom Markdownu, lokacija i naslovna slika. */
+  page_md?: string | null; location_name?: string | null; location_url?: string | null; cover_image_id?: string | null;
 }
+
+/** Adresa slike ili druge datoteke s poslužitelja (npr. /api/images/…) za <Image>. */
+export const apiUrl = (path: string) => (path.startsWith('/api/') ? `${API_URL}${path}` : path);
+export const imageSrc = (id: string) => `${API_URL}/api/images/${id}`;
 
 // ---- Ždrijeb eliminacije ----
 export interface BracketMatch {
@@ -235,3 +241,20 @@ export interface TeamApplication {
   status: ApplicationStatus; decision_note: string | null; decided_at: string | null; created_at: string;
   player_count: number; document_id: string | null; document_name: string | null;
 }
+
+/** Obavijest iz zvonca; `link` je putanja web aplikacije (mobitel je prevodi u ekran). */
+export interface AppNotification { id: string; kind: string; title: string; body: string; link: string | null; createdAt: string; read: boolean }
+export interface Notifications { unread: number; items: AppNotification[] }
+
+/** Utakmica izvan turnira. */
+export type GameStatus = 'invited' | 'accepted' | 'declined';
+export interface Game {
+  id: string; title: string; sport: string; startsAt: string; durationMin: number; place: string; hasLocation: boolean;
+  playersNeeded: number; accepted: number; spotsLeft: number; note: string | null; openNearby: boolean;
+  status: 'open' | 'cancelled'; ended: boolean; organizerName: string; isOrganizer: boolean;
+  myStatus: GameStatus | null; distanceKm: number | null; shareUrl: string | null; nearbySendsLeft: number | null;
+  players?: { id: string; name: string; status: GameStatus; source: 'direct' | 'nearby' | 'link' | 'self' }[];
+}
+export interface GameLists { mine: Game[]; invited: Game[]; nearby: Game[] }
+export interface Availability { availableUntil: string | null; invitable: boolean; hasLocation: boolean }
+export interface Person { id: string; name: string; available: boolean }

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { pool } from '../db.js';
 import { HttpError, wrap } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../lib/auth.js';
-import { pushToUsers } from '../lib/notify.js';
+import { notifyUsers } from '../lib/notify.js';
 
 export const equipment = Router();
 equipment.use(requireAuth);
@@ -59,9 +59,11 @@ equipment.post('/:id/damage', wrap(async (req, res) => {
     [eq.id, req.user!.id, b.description, b.severity]);
   if (b.severity !== 'minor') await pool.query(`UPDATE equipment SET status = 'damaged' WHERE id = $1 AND status = 'ok'`, [eq.id]);
 
-  const orgs = (await pool.query(`SELECT id FROM users WHERE role = 'organizer'`)).rows.map((r) => r.id);
-  pushToUsers(orgs, 'Prijavljeno oštećenje opreme', `${eq.name}: ${b.description.slice(0, 80)}`, { type: 'damage', reportId: rows[0].id })
-    .catch(() => undefined);
+  const orgs = (await pool.query(`SELECT id FROM users WHERE role = 'organizer' AND deleted_at IS NULL`)).rows.map((r) => r.id);
+  notifyUsers(orgs, {
+    kind: 'damage', title: 'Prijavljeno oštećenje opreme', body: `${eq.name}: ${b.description.slice(0, 80)}`,
+    link: '/oprema', data: { reportId: rows[0].id },
+  }).catch(() => undefined);
   res.status(201).json(rows[0]);
 }));
 
